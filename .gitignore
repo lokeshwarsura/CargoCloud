@@ -1,0 +1,30 @@
+# Node / Frontend
+frontend/node_modules/
+frontend/dist/
+frontend/.env
+frontend/.env.local
+
+# Java / Maven
+backend/target/
+backend/*.iml
+backend/.idea/
+backend/.project
+backend/.classpath
+
+# Python / AI Services
+ai-services/__pycache__/
+ai-services/*.pyc
+ai-services/venv/
+ai-services/.venv/
+ai-services/env/
+
+# IDE / System
+.idea/
+.vscode/
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.swp
+.DS_Store
+Thumbs.db
