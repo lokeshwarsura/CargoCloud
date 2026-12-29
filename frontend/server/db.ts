@@ -8,7 +8,7 @@ import type { FleetState } from '../src/domain/fleet.ts';
 const TABLES = {
   vehicles: { id: 't', registrationNumber: 't', type: 't', capacity: 'n', fuelType: 't', status: 't', insuranceExpiry: 't', pollutionCertificateExpiry: 't', location: 'j', mileage: 'n' },
   drivers: { id: 't', name: 't', phone: 't', email: 't', licenseNumber: 't', licenseExpiry: 't', assignedVehicleId: 't', performanceScore: 'n', status: 't' },
-  deliveries: { id: 't', from: 'j', to: 'j', path: 'j', km: 'n', packageWeight: 'n', priority: 't', deliveryDate: 't', status: 't', assignedDriverId: 't', assignedVehicleId: 't', travelledKm: 'n', departedAt: 'n', gps: 'j', trackToken: 't', receivedBy: 't', deliveredAt: 't' },
+  deliveries: { id: 't', from: 'j', to: 'j', path: 'j', km: 'n', packageWeight: 'n', priority: 't', deliveryDate: 't', status: 't', assignedDriverId: 't', assignedVehicleId: 't', travelledKm: 'n', departedAt: 'n', gps: 'j', log: 'j', trackToken: 't', receivedBy: 't', deliveredAt: 't' },
   fuelRecords: { id: 't', vehicleId: 't', date: 't', fuelQuantity: 'n', costPerUnit: 'n', totalCost: 'n', odometerReading: 'n' },
   serviceRecords: { id: 't', vehicleId: 't', serviceDate: 't', serviceType: 't', cost: 'n', status: 't', description: 't' },
   notifications: { id: 't', message: 't', timestamp: 't', status: 't', type: 't' },
@@ -130,6 +130,13 @@ export function openDatabase(client: Client, password: string) {
         'CREATE TABLE IF NOT EXISTS proofs (deliveryId TEXT PRIMARY KEY, image TEXT NOT NULL, at TEXT NOT NULL)',
         'CREATE TABLE IF NOT EXISTS failures (email TEXT PRIMARY KEY, count REAL NOT NULL, until REAL NOT NULL)',
       ]);
+      // A database from an older version gains the columns added since.
+      const existing = await tx.batch(names.map(t => `SELECT name FROM pragma_table_info('${t}')`));
+      const missing = names.flatMap((t, i) => {
+        const have = new Set(rowsOf(existing[i]).map(r => r.name));
+        return Object.entries(TABLES[t]).filter(([c]) => !have.has(c)).map(([c, kind]) => `ALTER TABLE ${q(t)} ADD COLUMN ${q(c)} ${kind === 'n' ? 'REAL' : 'TEXT'}`);
+      });
+      if (missing.length) await tx.batch(missing);
       if (await empty(tx)) await fill(tx);
     });
   }

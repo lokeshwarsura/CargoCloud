@@ -7,7 +7,7 @@ const pin = (id: string) => { const { name, lat, lng } = place(id); return { nam
 const run = (id: string, from: string, to: string, extra: Partial<Delivery>): Delivery => ({
   id, from: pin(from), to: pin(to), path: routeBetween(from, to).path, km: routeBetween(from, to).km,
   packageWeight: 0, priority: 'Medium', deliveryDate: '2026-12-30', status: 'Pending', assignedDriverId: null, assignedVehicleId: null,
-  travelledKm: 0, departedAt: null, gps: null, trackToken: 'demo-' + id, receivedBy: null, deliveredAt: null, ...extra,
+  travelledKm: 0, departedAt: null, gps: null, log: null, trackToken: 'demo-' + id, receivedBy: null, deliveredAt: null, ...extra,
 });
 
 /** Sample fleet. Two trucks are already on the road as of `now`. */

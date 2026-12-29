@@ -1,6 +1,7 @@
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field
-from typing import Optional
+from typing import List, Literal
+from learning import predict_trip as learn_and_predict
 from predictors import ETAPredictor, FuelPredictor, DriverPerformanceScorer, PredictiveMaintenanceEngine
 
 app = FastAPI(
@@ -26,6 +27,23 @@ class ETARequest(BaseModel):
 
 class ETAResponse(BaseModel):
   predicted_arrival_time_minutes: int
+
+class TripFacts(BaseModel):
+  distance_km: float = Field(..., gt=0, le=10000)
+  vehicle_type: str = Field(..., max_length=40)
+  load_kg: float = Field(..., ge=0, le=200000)
+  hour: int = Field(..., ge=0, le=23)
+  weekday: int = Field(..., ge=0, le=6, description="Monday is 0")
+
+class PlannedTrip(TripFacts):
+  traffic: Literal["Light", "Moderate", "Heavy"]
+
+class DrivenTrip(TripFacts):
+  minutes: float = Field(..., gt=0, le=20000)
+
+class TripRequest(BaseModel):
+  trip: PlannedTrip
+  history: List[DrivenTrip] = Field(..., max_length=1000, description="Trips already driven, to learn from")
 
 class FuelRequest(BaseModel):
   vehicle_type: str = Field(..., description="Vehicle type (Heavy Truck, Medium Truck, Light Cargo Van, Electric Delivery Van)")
@@ -67,6 +85,11 @@ def predict_eta(payload: ETARequest):
     return ETAResponse(predicted_arrival_time_minutes=eta)
   except Exception as e:
     raise HTTPException(status_code=500, detail=str(e))
+
+@app.post("/predict/trip")
+def predict_trip(payload: TripRequest):
+  """Driving time, learned from past trips once there are enough of them."""
+  return learn_and_predict(payload.trip.model_dump(), [t.model_dump() for t in payload.history])
 
 @app.post("/predict/fuel", response_model=FuelResponse)
 def predict_fuel(payload: FuelRequest):

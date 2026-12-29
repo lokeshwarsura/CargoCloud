@@ -5,6 +5,7 @@ import type { Delivery } from '../data/types';
 import { paperProblem, suggestAssignment, tripCost } from '../domain/advice';
 import { day } from '../domain/day';
 import { etaMinutes, stageOf, travelledKm } from '../domain/fleet';
+import { driveMinutes } from '../domain/trips';
 import { pointAt, routeBetween } from '../domain/geo';
 import { formatDuration } from '../domain/routing';
 import { api, serverNow, useFleet } from '../store';
@@ -99,6 +100,7 @@ export function DeliveryPanel({ id }: { id: string }) {
         <Fact name="Driver">{driver ? <>{driver.name}<a className="link block text-sm" href={`tel:${driver.phone.replace(/\s/g, '')}`}>{driver.phone}</a></> : 'Not assigned'}</Fact>
         <Fact name="Load">{kg(d.packageWeight)}</Fact>
         <Fact name="Distance">{d.km} km</Fact>
+        {driveMinutes(d) !== null && <Fact name="Actual driving time">{formatDuration(driveMinutes(d)!)}</Fact>}
         <Fact name="Estimated fuel cost">{costTruck ? rupees(tripCost(state, costTruck, d.km, d.packageWeight)) : 'Needs a truck'}</Fact>
         <Fact name="Due">{niceDate(d.deliveryDate)}, {d.priority.toLowerCase()} priority</Fact>
       </dl>

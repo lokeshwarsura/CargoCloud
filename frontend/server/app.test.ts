@@ -88,6 +88,24 @@ describe('database', () => {
   });
 });
 
+it('adds new columns to a database made by an older version', async () => {
+  const file = pathToFileURL(join(dir, 'old.db')).href, old = createClient({ url: file });
+  const first = createApp({ client: old, ...options });
+  await new Promise<void>(done => first.server.listen(0, '127.0.0.1', done));
+  const base = () => `http://127.0.0.1:${(first.server.address() as AddressInfo).port}`;
+  await fetch(base() + '/api/track/none');
+  await old.execute('ALTER TABLE deliveries DROP COLUMN log');
+  first.close();
+  const next = createApp({ client: createClient({ url: file }), ...options });
+  await new Promise<void>(done => next.server.listen(0, '127.0.0.1', done));
+  const at = `http://127.0.0.1:${(next.server.address() as AddressInfo).port}`;
+  const signIn = await fetch(at + '/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: 'manager@cargocloud.com', password: options.password }) });
+  const cookie = signIn.headers.get('set-cookie')!.split(';')[0];
+  const acted = await fetch(at + '/api/action', { method: 'POST', headers: { cookie, 'Content-Type': 'application/json' }, body: JSON.stringify({ type: 'assign', deliveryId: 'DEL-304', driverId: 'D-203', vehicleId: 'V-105' }) });
+  expect(acted.status).toBe(200);
+  next.close();
+});
+
 describe('driver accounts', () => {
   const pass = 'driver-pass-1';
   const signIn = (email: string) => call('/api/login', { email, password: pass });

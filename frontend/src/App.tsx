@@ -114,7 +114,7 @@ function Office() {
             <div className="card absolute right-0 mt-2 w-64 p-2 shadow-xl">
               <p className="px-3 py-2"><b className="font-semibold">{user!.name}</b><span className="block truncate text-sm text-soft">{user!.email}</span></p>
               {!isDriver && <label className="block px-3 py-2 text-sm font-semibold">Demo speed<select value={pace} onChange={e => send({ type: 'setPace', pace: Number(e.target.value) })} className="mt-1 font-normal">{PACES.map(([v, text]) => <option key={v} value={v}>{text}</option>)}</select></label>}
-              {role === 'ADMIN' && <button className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 font-medium hover:bg-mist" onClick={() => ask({ title: 'Reset to sample data?', body: 'All changes, deliveries and driver logins are deleted and the sample fleet comes back. This cannot be undone.', yes: 'Reset everything', danger: true, onYes: reset })}><RotateCcw size={17} /> Reset data</button>}
+              {role === 'ADMIN' && <button className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 font-medium hover:bg-mist" onClick={() => ask({ title: 'Reset to sample data?', body: 'All changes, deliveries, driver logins and the trips the AI learned from are deleted and the sample fleet comes back. This cannot be undone.', yes: 'Reset everything', danger: true, onYes: reset })}><RotateCcw size={17} /> Reset data</button>}
               <button className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 font-medium hover:bg-mist" onClick={logout}><LogOut size={17} /> Sign out</button>
             </div>
           </details>

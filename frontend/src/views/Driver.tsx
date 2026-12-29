@@ -122,6 +122,7 @@ export function Driver() {
             <button className={`btn-quiet !py-3 ${sharing ? '!bg-accent !text-white' : ''}`} aria-pressed={sharing} onClick={() => setSharing(!sharing)}><LocateFixed size={17} /> {sharing ? 'Stop sharing' : 'Share location'}</button>
             <a className="btn-quiet !py-3" target="_blank" rel="noreferrer" href={`https://www.google.com/maps/dir/?api=1&destination=${run.to.lat},${run.to.lng}`}>Open directions</a>
           </div>
+          {!sharing && <p className="text-sm text-soft">Share from pickup to drop-off so dispatch can follow you and the AI learns real driving times.</p>}
           {sharing && !gpsProblem && <p role="status" className="text-sm font-medium text-soft">Dispatch and the customer can see where you are.</p>}
           {gpsProblem && <p role="alert" className="text-sm font-bold text-stop">{gpsProblem}</p>}
           <details className="card">

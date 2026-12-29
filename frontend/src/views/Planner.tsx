@@ -5,7 +5,8 @@ import { estimateTrip, type Estimate, type Trip } from '../domain/estimate';
 import { day } from '../domain/day';
 import { SPEED } from '../domain/fleet';
 import { bestOrder, fetchRoute, formatDuration, searchPlaces, type LiveRoute, type Pin, type Point } from '../domain/routing';
-import { useFleet } from '../store';
+import { drivenTrips } from '../domain/trips';
+import { serverNow, useFleet } from '../store';
 import { FormModal } from '../ui/kit';
 import { useShell } from '../ui/shell';
 import { PinMap, pinLetter } from '../ui/PinMap';
@@ -26,7 +27,7 @@ export function Planner() {
   const [estimate, setEstimate] = useState<(Estimate & { key: string }) | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [creating, setCreating] = useState(false);
-  const { send, vehicles } = useFleet();
+  const { send, vehicles, state } = useFleet();
   const { go, toast } = useShell();
   // The most the chosen kind of truck can carry, going by the trucks in the fleet.
   const sameType = vehicles.filter(v => v.type === vehicleType);
@@ -59,7 +60,7 @@ export function Planner() {
     if (!route || badLoad) return;
     let stale = false;
     const timer = setTimeout(() => {
-      estimateTrip({ distanceKm: route.km, traffic, vehicleType, loadKg }).then(e => { if (!stale) setEstimate({ ...e, key: tripKey }); });
+      estimateTrip({ distanceKm: route.km, traffic, vehicleType, loadKg }, drivenTrips(state), serverNow()).then(e => { if (!stale) setEstimate({ ...e, key: tripKey }); });
     }, 300);
     return () => { stale = true; clearTimeout(timer); };
   }, [tripKey, route]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -179,7 +180,10 @@ export function Planner() {
           {badLoad && <p role="alert" className="col-span-2 text-sm font-bold text-stop">{badLoad}</p>}
         </div>
         {pins.length > 1 && <button className="btn w-full !py-3" disabled={!route || !!badLoad} onClick={() => setCreating(true)}><PackagePlus size={17} /> Create delivery from this route</button>}
-        {trip && <p className="text-xs text-soft">{trip.source === 'service' ? 'Time and fuel come from the CargoCloud AI service, using the traffic level you chose.' : 'The AI service did not answer, so time and fuel are a rough built-in estimate.'}</p>}
+        {trip && <p className="text-sm text-soft">{trip.source === 'learned' ? `Driving time is learned from your last ${trip.trips} tracked trips, and is usually within ${Math.max(1, Math.round(trip.errorMinutes!))} min. It assumes you leave now.`
+          : trip.source === 'estimate' ? 'The AI service did not answer, so time and fuel are a rough built-in estimate.'
+            : trip.trips < trip.needed ? `Driving time is a formula for now. The AI has ${trip.trips} of the ${trip.needed} tracked trips it needs to learn from. A trip counts when the driver shares their location from pickup to drop-off.`
+              : `Driving time is a formula, because it still beats what the AI learned from ${trip.trips} tracked trips.`}</p>}
       </section>
       {creating && route && <FormModal title="Create delivery" save="Create delivery" onClose={() => setCreating(false)}
         fields={[

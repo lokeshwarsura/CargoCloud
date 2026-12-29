@@ -1,7 +1,7 @@
 import type { Delivery, Driver, FuelRecord, Notification, Point, ServiceRecord, Vehicle, VehicleType } from '../data/types';
 import { paperProblem } from './advice';
 import { day } from './day';
-import { kmAlong, pointAt } from './geo';
+import { distance, kmAlong, pointAt } from './geo';
 
 export interface FleetState {
   pace: number; // how many times faster than real time the simulation runs
@@ -60,11 +60,14 @@ export function travelledKm(s: FleetState, d: Delivery, now: number) {
 export const etaMinutes = (s: FleetState, d: Delivery, now: number) =>
   Math.ceil(((d.km - travelledKm(s, d, now)) / speedOf(s, d)) * 60);
 
+const near = (a: Point, b: Point, km: number) => distance([a.lat, a.lng], [b.lat, b.lng]) < km;
+
 /** Where a delivery stands. An arrived truck stays on its trip until the delivery is confirmed. */
 export function stageOf(s: FleetState, d: Delivery, now: number): Delivery['status'] | 'Stopped' | 'Arrived' {
   if (d.status !== 'In Transit') return d.status;
   if (d.departedAt === null) return 'Stopped';
-  return d.km - travelledKm(s, d, now) < 0.1 ? 'Arrived' : 'In Transit';
+  // A phone has to be at the door; being level with the end of the route is not enough.
+  return (d.gps ? near(d.gps, d.to, 0.4) : d.km - travelledKm(s, d, now) < 0.1) ? 'Arrived' : 'In Transit';
 }
 
 const onARun = (d: Delivery) => d.status === 'Assigned' || d.status === 'In Transit';
@@ -201,7 +204,7 @@ export function reduce(s: FleetState, a: Action, meta: Meta): FleetState {
     case 'createDelivery': {
       const delivery: Delivery = {
         ...a.data, id: nextId('DEL-', 300, s.deliveries), status: 'Pending', assignedDriverId: null, assignedVehicleId: null,
-        travelledKm: 0, departedAt: null, gps: null, trackToken: meta.token, receivedBy: null, deliveredAt: null,
+        travelledKm: 0, departedAt: null, gps: null, log: null, trackToken: meta.token, receivedBy: null, deliveredAt: null,
       };
       return { ...s, deliveries: [...s.deliveries, delivery] };
     }
@@ -217,7 +220,10 @@ export function reduce(s: FleetState, a: Action, meta: Meta): FleetState {
       if (d?.status !== 'Assigned') return s;
       return {
         ...s,
-        deliveries: patch(s.deliveries, d.id, { status: 'In Transit', travelledKm: 0, departedAt: now }),
+        deliveries: patch(s.deliveries, d.id, {
+          status: 'In Transit', travelledKm: 0, departedAt: now,
+          log: { startedAt: now, vehicleType: s.vehicles.find(v => v.id === d.assignedVehicleId)!.type, atPickup: false, arrivedAt: null, stoppedAt: null, stoppedMs: 0 },
+        }),
         vehicles: patch(s.vehicles, d.assignedVehicleId, { location: d.from }),
       };
     }
@@ -228,7 +234,8 @@ export function reduce(s: FleetState, a: Action, meta: Meta): FleetState {
     case 'gps': {
       const d = find(a.deliveryId);
       if (d?.status !== 'In Transit' || d.departedAt === null) return s;
-      return { ...s, deliveries: patch(s.deliveries, d.id, { gps: { lat: a.lat, lng: a.lng, at: now }, travelledKm: kmAlong(d.path, d.km, a) }) };
+      const log = d.log && { ...d.log, atPickup: d.log.atPickup || near(a, d.from, 2), arrivedAt: d.log.arrivedAt ?? (near(a, d.to, 0.4) ? now : null) };
+      return { ...s, deliveries: patch(s.deliveries, d.id, { gps: { lat: a.lat, lng: a.lng, at: now }, travelledKm: kmAlong(d.path, d.km, a), log }) };
     }
     case 'gpsOff': {
       const d = find(a.deliveryId);
@@ -240,7 +247,7 @@ export function reduce(s: FleetState, a: Action, meta: Meta): FleetState {
       if (d?.status !== 'In Transit' || d.departedAt !== null) return s;
       return {
         ...s,
-        deliveries: patch(s.deliveries, d.id, { departedAt: now }),
+        deliveries: patch(s.deliveries, d.id, { departedAt: now, log: d.log && { ...d.log, stoppedAt: null, stoppedMs: d.log.stoppedMs + (d.log.stoppedAt === null ? 0 : now - d.log.stoppedAt) } }),
         vehicles: patch(s.vehicles, d.assignedVehicleId, { status: 'Active' }),
       };
     }
@@ -261,7 +268,7 @@ export function reduce(s: FleetState, a: Action, meta: Meta): FleetState {
       return notify({
         ...s,
         vehicles: patch(s.vehicles, d.assignedVehicleId, { status: 'Out of Service' }),
-        deliveries: patch(s.deliveries, d.id, { travelledKm: travelledKm(s, d, now), departedAt: null, gps: null }),
+        deliveries: patch(s.deliveries, d.id, { travelledKm: travelledKm(s, d, now), departedAt: null, gps: null, log: d.log && { ...d.log, stoppedAt: now } }),
       }, meta.at, 'alert', `${a.driverName} reported a problem on ${d.id}: "${a.text}"`);
     }
     case 'addFuel':

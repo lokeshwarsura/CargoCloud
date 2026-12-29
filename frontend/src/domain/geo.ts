@@ -11,7 +11,7 @@ export function routeBetween(from: string, to: string): Road {
   return back ? { km: back.km, path: [...back.path].reverse() } : { km: 0, path: [] };
 }
 
-const distance = (a: LatLng, b: LatLng) => {
+export const distance = (a: LatLng, b: LatLng) => {
   const rad = Math.PI / 180;
   return Math.hypot((b[1] - a[1]) * rad * Math.cos(((a[0] + b[0]) / 2) * rad), (b[0] - a[0]) * rad) * 6371;
 };
