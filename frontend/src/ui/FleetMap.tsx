@@ -53,7 +53,7 @@ export function FleetMap({ selected, only, onSelect, className = '' }: Props) {
         const look = `${v.registrationNumber}, ${v.status}${picked ? ', selected' : ''}${run?.gps ? ', live GPS' : ''}${run && run.departedAt === null ? ', stopped' : ''}`;
         let marker = markers.get(v.id);
         if (!marker) {
-          marker = L.marker([at.lat, at.lng]).addTo(map);
+          marker = L.marker([at.lat, at.lng], { icon: L.divIcon({ className: '', html: '' }) }).addTo(map); // drawn below; without one Leaflet loads its default picture
           marker.on('click', () => latest.current.onSelect?.(v.id));
           markers.set(v.id, marker);
         }
