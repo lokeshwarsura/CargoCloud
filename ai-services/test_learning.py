@@ -2,7 +2,7 @@
 import random
 import unittest
 
-from learning import MIN_TRIPS, FORMULA_MINUTES_PER_KM, predict_trip
+from learning import MIN_FILLS, MIN_TRIPS, FORMULA_MINUTES_PER_KM, predict_fuel, predict_trip
 
 
 def trips(count, minutes_per_km, seed=1, noise=0.05):
@@ -42,6 +42,35 @@ class LearningTest(unittest.TestCase):
     for t in history:
       t["minutes"] = t["distance_km"] * FORMULA_MINUTES_PER_KM
     self.assertEqual(predict_trip(ASK, history)["source"], "formula")
+
+
+def fills(count, per_km, seed=2):
+  rng = random.Random(seed)
+  return [{"vehicle_id": v, "vehicle_type": "Heavy Truck", "distance_km": km, "load_kg": 0, "used": km * per_km[v] * rng.gauss(1, 0.03)}
+          for v, km in ((rng.choice(list(per_km)), rng.uniform(200, 900)) for _ in range(count))]
+
+
+FUEL = {"distance_km": 100, "vehicle_type": "Heavy Truck", "vehicle_id": None, "load_kg": 0}
+
+
+class FuelTest(unittest.TestCase):
+  def test_uses_the_formula_until_there_are_enough_fill_ups(self):
+    r = predict_fuel(FUEL, fills(MIN_FILLS - 1, {"V-1": 0.3}))
+    self.assertEqual((r["source"], r["trips"], r["used"]), ("formula", MIN_FILLS - 1, 22.0))
+
+  def test_learns_what_these_trucks_really_use(self):
+    r = predict_fuel(FUEL, fills(40, {"V-1": 0.3}))
+    self.assertEqual(r["source"], "learned")
+    self.assertAlmostEqual(r["used"], 30, delta=2)
+    self.assertLess(r["error_percent"], 6)
+
+  def test_tells_a_thirsty_truck_from_a_careful_one(self):
+    history = fills(60, {"V-1": 0.36, "V-2": 0.26})
+    self.assertGreater(predict_fuel({**FUEL, "vehicle_id": "V-1"}, history)["used"], predict_fuel({**FUEL, "vehicle_id": "V-2"}, history)["used"] * 1.2)
+
+  def test_a_heavier_load_uses_more(self):
+    history = fills(40, {"V-1": 0.3})
+    self.assertGreater(predict_fuel({**FUEL, "load_kg": 10000}, history)["used"], predict_fuel(FUEL, history)["used"])
 
 
 if __name__ == "__main__":

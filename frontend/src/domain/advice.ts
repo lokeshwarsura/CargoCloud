@@ -1,5 +1,6 @@
-import type { Delivery, Driver, Vehicle, VehicleType } from '../data/types';
+import type { Delivery, Driver, Vehicle } from '../data/types';
 import { day } from './day';
+import { roughFuel } from './estimate';
 import { stageOf, type FleetState } from './fleet';
 
 const DAY = 86_400_000;
@@ -29,16 +30,15 @@ export function documentAlerts(s: Pick<FleetState, 'vehicles' | 'drivers'>, now:
     });
 }
 
-const PER_KM: Record<VehicleType, number> = { 'Heavy Truck': 0.22, 'Medium Truck': 0.15, 'Light Cargo Van': 0.08, 'Electric Delivery Van': 0.24 };
 const PRICE = { Diesel: 96.5, Petrol: 104, CNG: 88, Electric: 8.5 };
 
-/** Estimated fuel money for a trip, at the latest price this fleet paid. */
-export function tripCost(s: Pick<FleetState, 'vehicles' | 'fuelRecords'>, vehicle: Vehicle, km: number, loadKg: number) {
+/** Estimated fuel money for a trip, at the latest price this fleet paid. `used` is the fuel, when the AI service gave it. */
+export function tripCost(s: Pick<FleetState, 'vehicles' | 'fuelRecords'>, vehicle: Vehicle, km: number, loadKg: number, used = roughFuel(vehicle.type, km, loadKg)) {
   const paid = s.fuelRecords
     .filter(r => s.vehicles.find(v => v.id === r.vehicleId)?.fuelType === vehicle.fuelType)
     .sort((a, b) => a.date.localeCompare(b.date))
     .at(-1)?.costPerUnit;
-  return Math.round(km * PER_KM[vehicle.type] * (1 + (loadKg / 10_000) * 0.12) * (paid ?? PRICE[vehicle.fuelType]));
+  return Math.round(used * (paid ?? PRICE[vehicle.fuelType]));
 }
 
 const apart = (a: { lat: number; lng: number }, b: { lat: number; lng: number }) =>

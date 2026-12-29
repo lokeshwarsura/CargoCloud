@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react';
 import { Check, Link2, Sparkles } from 'lucide-react';
 import { PLACES, place } from '../data/places';
-import type { Delivery } from '../data/types';
+import type { Delivery, Vehicle } from '../data/types';
 import { paperProblem, suggestAssignment, tripCost } from '../domain/advice';
 import { day } from '../domain/day';
 import { etaMinutes, stageOf, travelledKm } from '../domain/fleet';
-import { driveMinutes } from '../domain/trips';
+import { driveMinutes, fuelUse } from '../domain/trips';
+import { askFuel } from '../domain/estimate';
 import { pointAt, routeBetween } from '../domain/geo';
 import { formatDuration } from '../domain/routing';
 import { api, serverNow, useFleet } from '../store';
@@ -56,6 +57,22 @@ function Assign({ delivery }: { delivery: Delivery }) {
 const STEPS = ['Pending', 'Assigned', 'In Transit', 'Delivered'] as const;
 const STEP_NAMES = ['Created', 'Assigned', 'On the road', 'Delivered'];
 
+/** Fuel money for one trip: the rough figure at once, then the learned one when the AI service has it. */
+function FuelCost({ delivery: d, truck }: { delivery: Delivery; truck: Vehicle }) {
+  const { state } = useFleet();
+  const [learned, setLearned] = useState<{ key: string; used: number; fills: number } | null>(null);
+  const fills = fuelUse(state), key = `${d.id}|${truck.id}|${fills.length}`;
+  useEffect(() => {
+    let stale = false;
+    askFuel({ distanceKm: d.km, vehicleType: truck.type, vehicleId: truck.id, loadKg: d.packageWeight }, fills)
+      .then(r => { if (!stale && r.source === 'learned') setLearned({ key, used: r.used, fills: r.trips }); })
+      .catch(() => { /* the rough figure stays */ });
+    return () => { stale = true; };
+  }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
+  const now = learned?.key === key ? learned : null;
+  return <>{rupees(tripCost(state, truck, d.km, d.packageWeight, now?.used))}{now && <span className="block text-sm font-normal text-soft">Learned from {now.fills} fill-ups</span>}</>;
+}
+
 export function DeliveryPanel({ id }: { id: string }) {
   const { state, deliveries, vehicles, drivers, send } = useFleet();
   const { show, ask, toast, run } = useShell();
@@ -100,8 +117,9 @@ export function DeliveryPanel({ id }: { id: string }) {
         <Fact name="Driver">{driver ? <>{driver.name}<a className="link block text-sm" href={`tel:${driver.phone.replace(/\s/g, '')}`}>{driver.phone}</a></> : 'Not assigned'}</Fact>
         <Fact name="Load">{kg(d.packageWeight)}</Fact>
         <Fact name="Distance">{d.km} km</Fact>
+        {!!d.log?.plannedMinutes && <Fact name="Predicted driving time">{formatDuration(d.log.plannedMinutes)}<span className="block text-sm font-normal text-soft">Learned from past trips</span></Fact>}
         {driveMinutes(d) !== null && <Fact name="Actual driving time">{formatDuration(driveMinutes(d)!)}</Fact>}
-        <Fact name="Estimated fuel cost">{costTruck ? rupees(tripCost(state, costTruck, d.km, d.packageWeight)) : 'Needs a truck'}</Fact>
+        <Fact name="Estimated fuel cost">{costTruck ? <FuelCost delivery={d} truck={costTruck} /> : 'Needs a truck'}</Fact>
         <Fact name="Due">{niceDate(d.deliveryDate)}, {d.priority.toLowerCase()} priority</Fact>
       </dl>
       {d.receivedBy && <Proof delivery={d} />}

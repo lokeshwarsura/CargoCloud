@@ -2,6 +2,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AddressInfo } from 'node:net';
+import { createServer } from 'node:http';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createClient } from '@libsql/client';
 import { pathToFileURL } from 'node:url';
@@ -104,6 +105,28 @@ it('adds new columns to a database made by an older version', async () => {
   const acted = await fetch(at + '/api/action', { method: 'POST', headers: { cookie, 'Content-Type': 'application/json' }, body: JSON.stringify({ type: 'assign', deliveryId: 'DEL-304', driverId: 'D-203', vehicleId: 'V-105' }) });
   expect(acted.status).toBe(200);
   next.close();
+});
+
+describe('arrival times', () => {
+  it('asks the AI when a trip starts, never the browser, and copes when it is off', async () => {
+    const ai = createServer((_, res) => { res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify({ minutes: 77, source: 'learned', trips: 30, needed: 20 })); });
+    await new Promise<void>(done => ai.listen(0, '127.0.0.1', done));
+    const planned = async (address: string, name: string) => {
+      const copy = createApp({ client: createClient({ url: pathToFileURL(join(dir, name)).href }), ...options, ai: address });
+      await new Promise<void>(done => copy.server.listen(0, '127.0.0.1', done));
+      const at = `http://127.0.0.1:${(copy.server.address() as AddressInfo).port}`;
+      const post = (path: string, body: unknown, cookie = '') => fetch(at + path, { method: 'POST', headers: { cookie, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      const cookie = (await post('/api/login', { email: 'manager@cargocloud.com', password: options.password })).headers.get('set-cookie')!.split(';')[0];
+      await post('/api/action', { type: 'assign', deliveryId: 'DEL-304', driverId: 'D-203', vehicleId: 'V-105' }, cookie);
+      const { state } = await (await post('/api/action', { type: 'start', deliveryId: 'DEL-304', minutes: 1 }, cookie)).json();
+      copy.close();
+      const d = state.deliveries.find((x: { id: string }) => x.id === 'DEL-304');
+      return [d.status, d.log.plannedMinutes];
+    };
+    expect(await planned(`http://127.0.0.1:${(ai.address() as AddressInfo).port}`, 'ai1.db')).toEqual(['In Transit', 77]);
+    ai.close(); ai.closeAllConnections();
+    expect(await planned('http://127.0.0.1:9', 'ai2.db')).toEqual(['In Transit', null]);
+  });
 });
 
 describe('driver accounts', () => {

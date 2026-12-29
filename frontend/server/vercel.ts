@@ -11,4 +11,5 @@ const need = (name: string) => {
 export default createApp({
   client: createClient({ url: need('TURSO_DATABASE_URL'), authToken: need('TURSO_AUTH_TOKEN') }),
   password: need('DEMO_PASSWORD'),
+  ai: 'https://cargocloud-ai.vercel.app',
 }).handler;

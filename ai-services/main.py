@@ -1,7 +1,7 @@
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field
-from typing import List, Literal
-from learning import predict_trip as learn_and_predict
+from typing import List, Literal, Optional
+import learning
 from predictors import ETAPredictor, FuelPredictor, DriverPerformanceScorer, PredictiveMaintenanceEngine
 
 app = FastAPI(
@@ -44,6 +44,20 @@ class DrivenTrip(TripFacts):
 class TripRequest(BaseModel):
   trip: PlannedTrip
   history: List[DrivenTrip] = Field(..., max_length=1000, description="Trips already driven, to learn from")
+
+class FuelTrip(BaseModel):
+  distance_km: float = Field(..., gt=0, le=20000)
+  vehicle_type: str = Field(..., max_length=40)
+  vehicle_id: Optional[str] = Field(None, max_length=40)
+  load_kg: float = Field(..., ge=0, le=200000)
+
+class FillUp(FuelTrip):
+  vehicle_id: str = Field(..., max_length=40)
+  used: float = Field(..., gt=0, le=20000)
+
+class FuelUseRequest(BaseModel):
+  trip: FuelTrip
+  history: List[FillUp] = Field(..., max_length=300, description="Distances driven between two full tanks, to learn from")
 
 class FuelRequest(BaseModel):
   vehicle_type: str = Field(..., description="Vehicle type (Heavy Truck, Medium Truck, Light Cargo Van, Electric Delivery Van)")
@@ -89,7 +103,12 @@ def predict_eta(payload: ETARequest):
 @app.post("/predict/trip")
 def predict_trip(payload: TripRequest):
   """Driving time, learned from past trips once there are enough of them."""
-  return learn_and_predict(payload.trip.model_dump(), [t.model_dump() for t in payload.history])
+  return learning.predict_trip(payload.trip.model_dump(), [t.model_dump() for t in payload.history])
+
+@app.post("/predict/fuel-use")
+def predict_fuel_use(payload: FuelUseRequest):
+  """Fuel for a trip, learned from the fuel log once it has enough full-tank fill-ups."""
+  return learning.predict_fuel(payload.trip.model_dump(), [t.model_dump() for t in payload.history])
 
 @app.post("/predict/fuel", response_model=FuelResponse)
 def predict_fuel(payload: FuelRequest):

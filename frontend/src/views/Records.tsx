@@ -81,8 +81,9 @@ export function Records() {
           { name: 'fuelQuantity', label: 'Quantity (litres, kg or kWh)', type: 'number' },
           { name: 'costPerUnit', label: 'Rate (₹)', type: 'number' },
           { name: 'odometerReading', label: 'Odometer (km)', type: 'number' },
+          { name: 'fullTank', label: 'Tank filled to the top?', options: [{ value: '1', label: 'Yes, full tank' }, { value: '0', label: 'No, topped up' }], value: '1' },
         ]}
-        onSave={v => say(send({ type: 'addFuel', data: { vehicleId: v.vehicleId, date: v.date, fuelQuantity: Number(v.fuelQuantity), costPerUnit: Number(v.costPerUnit), totalCost: Math.round(Number(v.fuelQuantity) * Number(v.costPerUnit) * 100) / 100, odometerReading: Number(v.odometerReading) } }), 'Fuel entry saved.')} />}
+        onSave={v => say(send({ type: 'addFuel', data: { vehicleId: v.vehicleId, date: v.date, fuelQuantity: Number(v.fuelQuantity), costPerUnit: Number(v.costPerUnit), totalCost: Math.round(Number(v.fuelQuantity) * Number(v.costPerUnit) * 100) / 100, odometerReading: Number(v.odometerReading), fullTank: v.fullTank === '1' ? 1 : 0 } }), 'Fuel entry saved.')} />}
       {form === 'service' && <FormModal title="Book service" save="Book service" onClose={close}
         fields={[
           { name: 'vehicleId', label: 'Truck', options: trucks },

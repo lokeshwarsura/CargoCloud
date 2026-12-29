@@ -9,7 +9,7 @@ const TABLES = {
   vehicles: { id: 't', registrationNumber: 't', type: 't', capacity: 'n', fuelType: 't', status: 't', insuranceExpiry: 't', pollutionCertificateExpiry: 't', location: 'j', mileage: 'n' },
   drivers: { id: 't', name: 't', phone: 't', email: 't', licenseNumber: 't', licenseExpiry: 't', assignedVehicleId: 't', performanceScore: 'n', status: 't' },
   deliveries: { id: 't', from: 'j', to: 'j', path: 'j', km: 'n', packageWeight: 'n', priority: 't', deliveryDate: 't', status: 't', assignedDriverId: 't', assignedVehicleId: 't', travelledKm: 'n', departedAt: 'n', gps: 'j', log: 'j', trackToken: 't', receivedBy: 't', deliveredAt: 't' },
-  fuelRecords: { id: 't', vehicleId: 't', date: 't', fuelQuantity: 'n', costPerUnit: 'n', totalCost: 'n', odometerReading: 'n' },
+  fuelRecords: { id: 't', vehicleId: 't', date: 't', fuelQuantity: 'n', costPerUnit: 'n', totalCost: 'n', odometerReading: 'n', fullTank: 'n' },
   serviceRecords: { id: 't', vehicleId: 't', serviceDate: 't', serviceType: 't', cost: 'n', status: 't', description: 't' },
   notifications: { id: 't', message: 't', timestamp: 't', status: 't', type: 't' },
 } as const;

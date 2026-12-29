@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { seed } from '../data/seed';
 import { reduce, stageOf, type Action, type FleetState } from './fleet';
-import { clock, driveMinutes, drivenTrips } from './trips';
+import { check, etaMinutes, travelledKm } from './fleet';
+import { clock, driveMinutes, drivenTrips, fuelUse } from './trips';
 
 const T0 = Date.parse('2026-12-29T03:00:00.000Z'), MIN = 60_000; // 8:30 in India, a Tuesday
 const run = (s: FleetState, a: Action, at: number) => reduce(s, a, { at: new Date(at).toISOString(), token: 't' });
@@ -44,4 +45,37 @@ describe('drivenTrips', () => {
 it('tells the hour and weekday in India', () => {
   expect(clock(T0)).toEqual({ hour: 8, weekday: 1 });
   expect(clock(Date.parse('2026-12-27T20:00:00Z'))).toEqual({ hour: 1, weekday: 0 });
+});
+
+describe('learned arrival times', () => {
+  const learned = () => run(run(seed(T0), { type: 'assign', deliveryId: 'DEL-304', driverId: 'D-203', vehicleId: 'V-105' }, T0), { type: 'start', deliveryId: 'DEL-304', minutes: 90 }, T0);
+  it('counts down from the predicted time, and the truck keeps pace with it', () => {
+    const s = { ...learned(), pace: 1 };
+    expect(etaMinutes(s, find(s), T0)).toBe(90);
+    expect(etaMinutes(s, find(s), T0 + 30 * MIN)).toBe(60);
+    expect(travelledKm(s, find(s), T0 + 45 * MIN)).toBeCloseTo(find(s).km / 2);
+  });
+  it('uses the usual speed when nothing was learned', () => {
+    expect(find(start()).log!.plannedMinutes).toBeNull();
+    expect(etaMinutes(start(), find(start()), T0)).toBe(Math.ceil((find(start()).km / 32) * 60));
+  });
+});
+
+describe('fuelUse', () => {
+  const fill = (s: FleetState, date: string, odometerReading: number, fuelQuantity: number, fullTank: 0 | 1 = 1) =>
+    run(s, { type: 'addFuel', data: { vehicleId: 'V-101', date, odometerReading, fuelQuantity, costPerUnit: 95, totalCost: 95 * fuelQuantity, fullTank } }, T0);
+  it('measures fuel from one full tank to the next, adding top-ups between', () => {
+    let s = fill(seed(T0), '2026-12-01', 50_000, 100);
+    s = fill(s, '2026-12-05', 50_300, 40, 0);
+    s = fill(s, '2026-12-09', 50_600, 110);
+    expect(fuelUse(s)).toEqual([{ vehicle_id: 'V-101', vehicle_type: 'Heavy Truck', distance_km: 600, used: 150, load_kg: 7500 }]);
+  });
+  it('ignores the sample fuel log and impossible readings', () => {
+    expect(fuelUse(seed(T0))).toEqual([]);
+    expect(fuelUse(fill(fill(seed(T0), '2026-12-01', 50_000, 100), '2026-12-09', 59_000, 10))).toEqual([]);
+  });
+  it('refuses an odometer that goes backwards', () => {
+    const s = fill(seed(T0), '2026-12-01', 50_000, 100);
+    expect(check(s, { type: 'addFuel', data: { vehicleId: 'V-101', date: '2026-12-09', odometerReading: 49_000, fuelQuantity: 100, costPerUnit: 95, totalCost: 9500, fullTank: 1 } }, T0)).toMatch(/odometer/i);
+  });
 });

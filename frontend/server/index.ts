@@ -17,7 +17,7 @@ if (!existsSync(loginFile)) {
 const password = /password: (\S+)/.exec(readFileSync(loginFile, 'utf8'))![1];
 
 const port = Number(process.env.PORT ?? 4000);
-createApp({ client: createClient({ url: pathToFileURL(join(data, 'cargocloud.db')).href }), password }).server.listen(port, '127.0.0.1', () => {
+createApp({ client: createClient({ url: pathToFileURL(join(data, 'cargocloud.db')).href }), password, ai: process.env.AI_URL ?? 'http://127.0.0.1:8000' }).server.listen(port, '127.0.0.1', () => {
   console.log(`CargoCloud server on http://127.0.0.1:${port}`);
   console.log(`Demo logins are in ${loginFile}`);
 });

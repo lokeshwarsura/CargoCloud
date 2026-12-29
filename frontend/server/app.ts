@@ -2,7 +2,9 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { randomBytes } from 'node:crypto';
 import type { User } from '../src/data/types.ts';
 import { check, etaMinutes, reduce, stageOf, travelledKm, type Action, type FleetState } from '../src/domain/fleet.ts';
+import { askTime } from '../src/domain/estimate.ts';
 import { pointAt } from '../src/domain/geo.ts';
+import { drivenTrips } from '../src/domain/trips.ts';
 import type { Client } from '@libsql/client';
 import { openDatabase } from './db.ts';
 
@@ -41,18 +43,36 @@ async function readJson(req: IncomingMessage) {
 }
 
 /** The API. It keeps nothing in memory, so it runs equally as one program or as many short-lived copies. */
-export function createApp({ client, password }: { client: Client; password: string }) {
+export function createApp({ client, password, ai }: { client: Client; password: string; ai?: string }) {
   const db = openDatabase(client, password);
   const meta = () => ({ at: new Date().toISOString(), token: randomBytes(12).toString('hex') });
   /** What was saved, with phones that went quiet since then no longer holding their truck still. */
   const upToDate = (state: FleetState) => reduce(state, { type: 'tick' }, meta());
   const answer = (user: User, state: FleetState, version: number) => ({ user, state: visible(state, user), version, serverNow: Date.now() });
 
+  /** The driving time learned for a trip about to start, or null to use the truck's usual speed. */
+  async function plannedMinutes(deliveryId: string) {
+    if (!ai) return undefined;
+    try {
+      const { state } = await db.load();
+      const d = state.deliveries.find(x => x.id === deliveryId), vehicle = state.vehicles.find(v => v.id === d?.assignedVehicleId);
+      if (d?.status !== 'Assigned' || !vehicle) return undefined;
+      const time = await askTime({ distanceKm: d.km, traffic: 'Moderate', vehicleType: vehicle.type, loadKg: d.packageWeight }, drivenTrips(state), Date.now(), fetch, ai, 4000);
+      console.log(`Trip time for ${d.id}: ${time.source}, ${time.trips} past trips`);
+      return time.source === 'learned' ? time.minutes : undefined;
+    } catch (e) {
+      console.error('The AI service did not answer, so the usual speed is used.', e); // a trip must start regardless
+      return undefined;
+    }
+  }
+
   async function act(user: User, body: Action & { proof?: { receivedBy?: string; image?: string } }) {
     if (!body || typeof body.type !== 'string') throw new Refused(400, 'That request is incomplete.');
     const { proof, ...action } = body;
     const allowed = user.role === 'DRIVER' ? DRIVER_ACTIONS : MANAGER_ACTIONS;
     if (!allowed.has(action.type)) throw new Refused(403, 'You are not allowed to do that.');
+    // Asked first, so the database is not held while waiting; a value sent by the browser is never used.
+    if (action.type === 'start') action.minutes = await plannedMinutes(action.deliveryId);
     // One transaction, so two people can never act on the same truck from the same old data.
     return db.transaction(async tx => {
       const saved = await db.load(tx), state = upToDate(saved.state);

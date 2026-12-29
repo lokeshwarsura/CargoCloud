@@ -5,7 +5,7 @@ import { estimateTrip, type Estimate, type Trip } from '../domain/estimate';
 import { day } from '../domain/day';
 import { SPEED } from '../domain/fleet';
 import { bestOrder, fetchRoute, formatDuration, searchPlaces, type LiveRoute, type Pin, type Point } from '../domain/routing';
-import { drivenTrips } from '../domain/trips';
+import { drivenTrips, fuelUse } from '../domain/trips';
 import { serverNow, useFleet } from '../store';
 import { FormModal } from '../ui/kit';
 import { useShell } from '../ui/shell';
@@ -60,7 +60,7 @@ export function Planner() {
     if (!route || badLoad) return;
     let stale = false;
     const timer = setTimeout(() => {
-      estimateTrip({ distanceKm: route.km, traffic, vehicleType, loadKg }, drivenTrips(state), serverNow()).then(e => { if (!stale) setEstimate({ ...e, key: tripKey }); });
+      estimateTrip({ distanceKm: route.km, traffic, vehicleType, loadKg }, { trips: drivenTrips(state), fills: fuelUse(state) }, serverNow()).then(e => { if (!stale) setEstimate({ ...e, key: tripKey }); });
     }, 300);
     return () => { stale = true; clearTimeout(timer); };
   }, [tripKey, route]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -184,6 +184,9 @@ export function Planner() {
           : trip.source === 'estimate' ? 'The AI service did not answer, so time and fuel are a rough built-in estimate.'
             : trip.trips < trip.needed ? `Driving time is a formula for now. The AI has ${trip.trips} of the ${trip.needed} tracked trips it needs to learn from. A trip counts when the driver shares their location from pickup to drop-off.`
               : `Driving time is a formula, because it still beats what the AI learned from ${trip.trips} tracked trips.`}</p>}
+        {trip && trip.fuelSource !== 'estimate' && <p className="text-sm text-soft">{trip.fuelSource === 'learned' ? `Fuel is learned from ${trip.fills} full-tank fill-ups, and is usually within ${Math.max(1, Math.round(trip.fuelErrorPercent!))}%.`
+          : trip.fills < trip.fillsNeeded ? `Fuel is a formula for now. The AI has ${trip.fills} of the ${trip.fillsNeeded} measurements it needs. Each one is a truck filled to the top twice in a row, with the odometer logged both times.`
+            : `Fuel is a formula, because it still beats what the AI learned from ${trip.fills} fill-ups.`}</p>}
       </section>
       {creating && route && <FormModal title="Create delivery" save="Create delivery" onClose={() => setCreating(false)}
         fields={[

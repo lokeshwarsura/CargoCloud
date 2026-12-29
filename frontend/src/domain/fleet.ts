@@ -22,7 +22,8 @@ export type Action =
   | { type: 'deleteDriver'; id: string }
   | { type: 'createDelivery'; data: NewDelivery }
   | { type: 'assign'; deliveryId: string; driverId: string; vehicleId: string }
-  | { type: 'start' | 'resume' | 'cancelDelivery' | 'gpsOff'; deliveryId: string }
+  | { type: 'start'; deliveryId: string; minutes?: number } // the server supplies the learned driving time
+  | { type: 'resume' | 'cancelDelivery' | 'gpsOff'; deliveryId: string }
   | { type: 'deliver'; deliveryId: string; receivedBy?: string }
   | { type: 'gps'; deliveryId: string; lat: number; lng: number }
   | { type: 'incident'; deliveryId: string; text: string; driverName: string }
@@ -47,8 +48,9 @@ export const nextId = (prefix: string, base: number, items: { id: string }[]) =>
 /** Ids that records still mention, so a new truck or driver never inherits a deleted one's history. */
 const past = (ids: (string | null)[]) => ids.filter(id => id !== null).map(id => ({ id }));
 
+/** Fast enough to arrive in the learned time, or the usual speed for the truck. */
 export const speedOf = (s: FleetState, d: Delivery) =>
-  SPEED[s.vehicles.find(v => v.id === d.assignedVehicleId)?.type ?? 'Medium Truck'];
+  d.log?.plannedMinutes ? d.km / (d.log.plannedMinutes / 60) : SPEED[s.vehicles.find(v => v.id === d.assignedVehicleId)?.type ?? 'Medium Truck'];
 
 export function travelledKm(s: FleetState, d: Delivery, now: number) {
   const moving = d.departedAt !== null && !d.gps;
@@ -125,6 +127,9 @@ export function check(s: FleetState, a: Action, now = Date.now()): string | null
   if (a.type === 'addFuel') {
     if (!(a.data.fuelQuantity > 0) || !(a.data.costPerUnit > 0)) return 'Quantity and rate must be more than 0.';
     if (a.data.date > day(now)) return 'The date cannot be in the future.';
+    if (!(a.data.odometerReading > 0)) return 'The odometer must be more than 0.';
+    const backwards = a.data.fullTank && s.fuelRecords.find(r => r.fullTank && r.vehicleId === a.data.vehicleId && (r.date < a.data.date ? r.odometerReading > a.data.odometerReading : r.date > a.data.date && r.odometerReading < a.data.odometerReading));
+    if (backwards) return `The odometer does not fit the ${backwards.odometerReading.toLocaleString('en-IN')} km logged on ${backwards.date}.`;
   }
   if (a.type === 'scheduleService' && !(a.data.cost >= 0)) return 'Cost cannot be less than 0.';
   if (a.type === 'completeService') {
@@ -222,7 +227,7 @@ export function reduce(s: FleetState, a: Action, meta: Meta): FleetState {
         ...s,
         deliveries: patch(s.deliveries, d.id, {
           status: 'In Transit', travelledKm: 0, departedAt: now,
-          log: { startedAt: now, vehicleType: s.vehicles.find(v => v.id === d.assignedVehicleId)!.type, atPickup: false, arrivedAt: null, stoppedAt: null, stoppedMs: 0 },
+          log: { startedAt: now, vehicleType: s.vehicles.find(v => v.id === d.assignedVehicleId)!.type, plannedMinutes: a.minutes ?? null, atPickup: false, arrivedAt: null, stoppedAt: null, stoppedMs: 0 },
         }),
         vehicles: patch(s.vehicles, d.assignedVehicleId, { location: d.from }),
       };

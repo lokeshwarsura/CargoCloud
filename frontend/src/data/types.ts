@@ -12,7 +12,8 @@ export interface Driver {
   assignedVehicleId: string | null; performanceScore: number; status: 'Active' | 'Idle' | 'On Leave';
 }
 /** What really happened on a trip, in milliseconds. `atPickup` and `arrivedAt` need the driver's phone to be there. */
-export interface TripLog { startedAt: number; vehicleType: VehicleType; atPickup: boolean; arrivedAt: number | null; stoppedAt: number | null; stoppedMs: number }
+export interface TripLog { startedAt: number; vehicleType: VehicleType; plannedMinutes?: number | null; // learned from past trips when it left
+  atPickup: boolean; arrivedAt: number | null; stoppedAt: number | null; stoppedMs: number }
 export interface Delivery {
   id: string; from: Pin; to: Pin; path: [number, number][]; km: number; packageWeight: number; // kg
   priority: 'Low' | 'Medium' | 'High' | 'Critical'; deliveryDate: string;
@@ -23,7 +24,7 @@ export interface Delivery {
   log: TripLog | null; // null until the trip starts
   trackToken: string; receivedBy: string | null; deliveredAt: string | null;
 }
-export interface FuelRecord { id: string; vehicleId: string; date: string; fuelQuantity: number; costPerUnit: number; totalCost: number; odometerReading: number }
+export interface FuelRecord { id: string; vehicleId: string; date: string; fuelQuantity: number; costPerUnit: number; totalCost: number; odometerReading: number; fullTank?: 0 | 1 | null }
 export interface ServiceRecord { id: string; vehicleId: string; serviceDate: string; serviceType: string; cost: number; status: 'Scheduled' | 'Completed'; description: string }
 export interface Notification { id: string; message: string; timestamp: string; status: 'Read' | 'Unread'; type: 'delivery' | 'service' | 'alert' }
 export type Role = 'ADMIN' | 'FLEET_MANAGER' | 'DRIVER';
