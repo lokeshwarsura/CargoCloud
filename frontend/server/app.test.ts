@@ -6,7 +6,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from './app';
 
 const dir = mkdtempSync(join(tmpdir(), 'fleet-'));
-const options = { dbFile: join(dir, 'test.db'), password: 'test-password-1' };
+const options = { dbFile: join(dir, 'test.db'), password: 'test-password-1', pingMs: 50 };
 let app: ReturnType<typeof createApp>, url: string;
 
 async function open() {
@@ -82,5 +82,45 @@ describe('database', () => {
     const { body } = await call('/api/state', undefined, cookie);
     expect(body.state.deliveries[0]).toMatchObject({ status: 'Delivered', receivedBy: 'Asha' });
     expect((await call('/api/proof/DEL-301', undefined, cookie)).body).toEqual({ image: png });
+  });
+});
+
+describe('driver accounts', () => {
+  const pass = 'driver-pass-1';
+  const signIn = (email: string) => call('/api/login', { email, password: pass });
+  it('keeps the old login when a new one is refused', async () => {
+    const cookie = await manager();
+    await call('/api/driver-login', { driverId: 'D-202', email: 'amit@x.com', password: pass }, cookie);
+    expect((await call('/api/driver-login', { driverId: 'D-202', email: 'manager@cargocloud.com', password: pass }, cookie)).status).toBe(409);
+    expect((await signIn('amit@x.com')).status).toBe(200);
+  });
+  it('closes the account of a deleted driver', async () => {
+    const cookie = await manager();
+    await call('/api/driver-login', { driverId: 'D-205', email: 'sanjay@x.com', password: pass }, cookie);
+    const driverCookie = (await signIn('sanjay@x.com')).cookie;
+    expect((await call('/api/action', { type: 'deleteDriver', id: 'D-205' }, cookie)).status).toBe(200);
+    expect((await call('/api/state', undefined, driverCookie)).status).toBe(401);
+    expect((await signIn('sanjay@x.com')).status).toBe(401);
+  });
+  it('does not let anyone replace the proof after delivery', async () => {
+    const other = { receivedBy: 'X', image: 'data:image/png;base64,AAAA' };
+    expect((await call('/api/action', { type: 'deliver', deliveryId: 'DEL-301', proof: other }, await driver())).status).toBe(409);
+    expect((await call('/api/proof/DEL-301', undefined, await manager())).body.image).not.toBe(other.image);
+  });
+  it('answers a malformed action with an error, not a crash', async () => {
+    expect((await call('/api/action', null, await manager())).status).toBe(400);
+    expect((await call('/api/action', { type: 'saveVehicle' }, await manager())).status).toBe(400);
+  });
+});
+
+describe('live updates', () => {
+  it('keeps signalling when nothing changes, so a screen can tell a dead connection from a quiet one', async () => {
+    const stop = new AbortController();
+    const res = await fetch(url + '/api/events', { headers: { cookie: await manager() }, signal: stop.signal });
+    let text = '';
+    const read = (async () => { for await (const chunk of res.body!) { text += new TextDecoder().decode(chunk); if (text.includes('event: ping')) return true; } })();
+    const heard = await Promise.race([read.catch(() => false), new Promise(done => setTimeout(() => done(false), 1000))]);
+    stop.abort();
+    expect(heard).toBe(true);
   });
 });

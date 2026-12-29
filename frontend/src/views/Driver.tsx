@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent, type PointerEvent } from 'react';
 import { Camera, LocateFixed } from 'lucide-react';
-import { etaMinutes, travelledKm } from '../domain/fleet';
+import { etaMinutes, stageOf, travelledKm } from '../domain/fleet';
 import { formatDuration } from '../domain/routing';
 import { useFleet } from '../store';
 import { FleetMap } from '../ui/FleetMap';
@@ -94,6 +94,7 @@ export function Driver() {
   const run = deliveries.find(d => d.status === 'In Transit') ?? deliveries.find(d => d.status === 'Assigned');
   const moving = run?.status === 'In Transit' && run.departedAt !== null;
   const stopped = run?.status === 'In Transit' && run.departedAt === null;
+  const arrived = !!run && stageOf(state, run, now) === 'Arrived';
   const gpsProblem = useGps(run?.id, sharing && !!moving);
 
   const report = (e: FormEvent) => {
@@ -107,9 +108,9 @@ export function Driver() {
     <div className="mx-auto max-w-lg space-y-5 p-5 pb-10">
       {run ? <>
         <header>
-          <Tag>{stopped ? 'Stopped' : run.status}</Tag>
+          <Tag>{stageOf(state, run, now)}</Tag>
           <h1 className="mt-3 text-4xl leading-[1.05] font-bold">{run.to.name}</h1>
-          <p className="mt-2 text-xl text-soft">{moving ? `${formatDuration(etaMinutes(state, run, now))} to go, ${Math.max(0, run.km - travelledKm(state, run, now)).toFixed(1)} km` : `${run.km} km trip`}</p>
+          <p className="mt-2 text-xl text-soft">{arrived ? 'You have arrived. Get a signature or photo to finish.' : moving ? `${formatDuration(etaMinutes(state, run, now))} to go, ${Math.max(0, run.km - travelledKm(state, run, now)).toFixed(1)} km` : `${run.km} km trip`}</p>
         </header>
         {run.status === 'In Transit' && <Progress done={travelledKm(state, run, now)} total={run.km} stopped={stopped} />}
         {stopped && <p role="status" className="rounded-2xl bg-[#fde8e6] p-4 font-semibold text-stop">Your report has reached dispatch. They will resume the trip once the truck is fixed.</p>}

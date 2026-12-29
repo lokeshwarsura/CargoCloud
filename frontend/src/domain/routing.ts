@@ -1,6 +1,14 @@
 import type { Pin, Point } from '../data/types';
 import { simplify, type LatLng } from './geo';
 
+/** Enough points to draw any road; more makes every live update heavier. */
+const MAX_POINTS = 2000;
+function outline(coordinates: number[][]) {
+  let path = coordinates.map(([lng, lat]) => [lat, lng] as LatLng), tolerance = 0.00025;
+  do { path = simplify(path, tolerance); tolerance *= 2; } while (path.length > MAX_POINTS);
+  return path;
+}
+
 export type { Pin, Point };
 export interface LiveRoute { km: number; minutes: number; path: LatLng[]; offRoad: { pin: number; km: number }[]; skipped: number[] }
 
@@ -37,7 +45,7 @@ export async function fetchRoute(points: Point[], request: typeof fetch = fetch,
   return {
     km: Math.round(route.distance / 100) / 10,
     minutes: Math.round(route.duration / 60),
-    path: simplify(route.geometry.coordinates.map(([lng, lat]: number[]) => [lat, lng] as LatLng)),
+    path: outline(route.geometry.coordinates),
     // The router silently moves a pin to the nearest road, however far away that is.
     offRoad: (body.waypoints ?? []).flatMap((w: { distance: number }, pin: number) => (w.distance >= 1000 ? [{ pin: used[pin], km: Math.round(w.distance / 1000) }] : [])),
     skipped: points.map((_, i) => i).filter(i => !used.includes(i)),

@@ -1,5 +1,5 @@
 import type { Delivery } from '../data/types';
-import { etaMinutes, travelledKm } from '../domain/fleet';
+import { etaMinutes, stageOf, travelledKm } from '../domain/fleet';
 import { formatDuration } from '../domain/routing';
 import { useFleet } from '../store';
 import { Progress, Tag, shortDate, useNow } from './kit';
@@ -21,7 +21,7 @@ export function DeliveryList({ items, empty }: { items: Delivery[]; empty: strin
       <ul className="divide-y divide-line">
         {items.map(d => {
           const vehicle = vehicles.find(v => v.id === d.assignedVehicleId);
-          const stopped = d.status === 'In Transit' && d.departedAt === null;
+          const stage = stageOf(state, d, now), stopped = stage === 'Stopped';
           const open = () => show({ kind: 'delivery', id: d.id });
           return (
             <li key={d.id} className={`relative grid grid-cols-[1fr_auto] items-center gap-x-4 gap-y-2 px-5 py-4 hover:bg-mist ${GRID}`}>
@@ -31,10 +31,10 @@ export function DeliveryList({ items, empty }: { items: Delivery[]; empty: strin
               <div className="order-3 col-span-2 min-w-0 lg:order-none lg:col-span-1"><p className="truncate font-semibold">{d.to.name}</p><p className="truncate text-sm text-soft">from {d.from.name}</p></div>
               <div className="order-4 min-w-0 lg:order-none">{vehicle ? <><p className="truncate font-medium">{vehicle.registrationNumber}</p><p className="truncate text-sm text-soft">{drivers.find(x => x.id === d.assignedDriverId)?.name}</p></> : <p className="text-soft">Not assigned</p>}</div>
               <div className="order-5 text-right lg:order-none lg:text-left">
-                {d.status === 'In Transit' ? <><p className="font-medium">{stopped ? 'On hold' : formatDuration(etaMinutes(state, d, now))}</p><div className="mt-1.5 max-lg:w-24 lg:mr-4"><Progress done={travelledKm(state, d, now)} total={d.km} stopped={stopped} /></div></>
+                {d.status === 'In Transit' ? <><p className="font-medium">{stopped ? 'On hold' : stage === 'Arrived' ? 'Now' : formatDuration(etaMinutes(state, d, now))}</p><div className="mt-1.5 max-lg:w-24 lg:mr-4"><Progress done={travelledKm(state, d, now)} total={d.km} stopped={stopped} /></div></>
                   : <p className="font-medium">{d.status === 'Delivered' ? (d.deliveredAt ? shortDate(d.deliveredAt) : 'Done') : `Due ${shortDate(d.deliveryDate)}`}</p>}
               </div>
-              <div className="order-2 lg:order-none"><Tag>{stopped ? 'Stopped' : d.status}</Tag></div>
+              <div className="order-2 lg:order-none"><Tag>{stage}</Tag></div>
               <div className="relative order-6 col-span-2 lg:order-none lg:col-span-1 lg:text-right">
                 {d.status === 'Pending' && <button className="btn w-full !py-2" onClick={open}>Assign</button>}
                 {d.status === 'Assigned' && <button className="btn w-full !py-2" onClick={() => run({ type: 'start', deliveryId: d.id }, `${d.id} is on its way.`)}>Start trip</button>}

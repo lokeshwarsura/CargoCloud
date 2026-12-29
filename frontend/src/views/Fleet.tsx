@@ -13,7 +13,7 @@ const driverFields = (d?: Driver): FieldSpec[] => [
   { name: 'email', label: 'Email', type: 'email', value: d?.email, wide: true },
   { name: 'licenseNumber', label: 'Licence number', value: d?.licenseNumber },
   { name: 'licenseExpiry', label: 'Licence expires', type: 'date', value: d?.licenseExpiry },
-  { name: 'status', label: 'Status', options: [{ value: 'Idle', label: 'Free' }, { value: 'Active', label: 'On a trip' }, 'On Leave'], value: d?.status, wide: true },
+  { name: 'status', label: 'Status', options: [{ value: 'Idle', label: 'Free' }, ...(d?.status === 'Active' ? [{ value: 'Active', label: 'On a trip' }] : []), 'On Leave'], value: d?.status, wide: true },
 ];
 const WORST = ['Expired', 'Renew soon', 'Valid'];
 
@@ -39,8 +39,8 @@ export function Fleet() {
               const trip = deliveries.find(d => d.assignedVehicleId === v.id && d.status !== 'Delivered');
               const papers = vehicleDocuments(v).map(([, date]) => paperState(date)).sort((a, b) => WORST.indexOf(a) - WORST.indexOf(b))[0];
               return <tr key={v.id} className="cursor-pointer hover:bg-mist" onClick={() => show({ kind: 'vehicle', id: v.id })}>
-                <td><button className="font-semibold">{v.registrationNumber}</button></td><td className="max-md:hidden">{v.type}<div className="text-sm text-soft">{v.fuelType}</div></td><td className="text-right max-md:hidden">{v.capacity} t</td>
-                <td className="max-md:hidden">{trip?.status === 'In Transit' ? `To ${trip.to.name}` : v.location.name}</td><td><Tag>{papers}</Tag></td><td><Tag>{v.status}</Tag></td>
+                <td><button className="font-semibold max-md:min-h-9">{v.registrationNumber}</button></td><td className="max-md:hidden">{v.type}<div className="text-sm text-soft">{v.fuelType}</div></td><td className="text-right max-md:hidden">{v.capacity} t</td>
+                <td className="max-md:hidden">{trip?.status === 'In Transit' ? `To ${trip.to.name}` : v.location.name}</td><td data-label="Papers"><Tag>{papers}</Tag></td><td data-label="Status"><Tag>{v.status}</Tag></td>
               </tr>;
             })}</tbody>
           </table></div>
@@ -49,10 +49,10 @@ export function Fleet() {
             <thead><tr><th>Driver</th><th>Phone</th><th>Licence</th><th className="text-right">Score</th><th>Status</th><th><span className="sr-only">Actions</span></th></tr></thead>
             <tbody>{drivers.map(d => (
               <tr key={d.id}>
-                <td><span className="font-semibold">{d.name}</span><div className="text-sm text-soft">{d.email}</div></td><td><a className="link" href={`tel:${d.phone.replace(/\s/g, '')}`}>{d.phone}</a></td>
-                <td><div className="flex items-center gap-3"><span>{niceDate(d.licenseExpiry)}<span className="block text-sm text-soft">{d.licenseNumber}</span></span>{paperState(d.licenseExpiry) !== 'Valid' && <Tag>{paperState(d.licenseExpiry)}</Tag>}</div></td>
-                <td className="text-right font-semibold">{d.performanceScore}</td><td><Tag>{d.status}</Tag></td>
-                <td className="text-right"><button className="btn-icon" title="Edit" aria-label={`Edit ${d.name}`} onClick={() => setDriver(d)}><Pencil size={18} /></button><button className="btn-icon" title="Set login" aria-label={`Set login for ${d.name}`} onClick={() => setAccount(d)}><KeyRound size={18} /></button>
+                <td><div><span className="font-semibold">{d.name}</span><div className="text-sm break-all text-soft">{d.email}</div></div></td><td data-label="Phone"><a className="link" href={`tel:${d.phone.replace(/\s/g, '')}`}>{d.phone}</a></td>
+                <td data-label="Licence"><div className="flex items-center gap-3 max-md:flex-row-reverse"><span>{niceDate(d.licenseExpiry)}<span className="block text-sm text-soft">{d.licenseNumber}</span></span>{paperState(d.licenseExpiry) !== 'Valid' && <Tag>{paperState(d.licenseExpiry)}</Tag>}</div></td>
+                <td data-label="Score" className="text-right font-semibold">{d.performanceScore}</td><td data-label="Status"><Tag>{d.status}</Tag></td>
+                <td className="text-right max-md:-ml-2.5"><button className="btn-icon" title="Edit" aria-label={`Edit ${d.name}`} onClick={() => setDriver(d)}><Pencil size={18} /></button><button className="btn-icon" title="Set login" aria-label={`Set login for ${d.name}`} onClick={() => setAccount(d)}><KeyRound size={18} /></button>
                   <button className="btn-icon hover:!text-stop" title="Delete" aria-label={`Delete ${d.name}`} onClick={() => ask({ title: `Delete ${d.name}?`, body: 'The driver is removed from the fleet. This cannot be undone.', yes: 'Delete driver', danger: true, onYes: () => toast(send({ type: 'deleteDriver', id: d.id }) ?? 'Driver deleted.') })}><Trash2 size={18} /></button></td>
               </tr>
             ))}</tbody>

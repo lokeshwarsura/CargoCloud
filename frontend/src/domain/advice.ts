@@ -1,8 +1,8 @@
 import type { Delivery, Driver, Vehicle, VehicleType } from '../data/types';
-import type { FleetState } from './fleet';
+import { day } from './day';
+import { stageOf, type FleetState } from './fleet';
 
 const DAY = 86_400_000;
-const day = (now: number) => new Date(now).toISOString().slice(0, 10);
 
 export const vehicleDocuments = (v: Vehicle) => [['insurance', v.insuranceExpiry], ['pollution certificate', v.pollutionCertificateExpiry]] as const;
 
@@ -75,6 +75,8 @@ export function needsAttention(s: FleetState, now: number): Attention[] {
       const late = d.deliveryDate < day(now);
       return { id: d.id, urgent: late || d.priority === 'Critical', title: `${d.id} needs a truck`, detail: `${d.packageWeight.toLocaleString('en-IN')} kg to ${d.to.name}${late ? ', overdue' : ''}`, deliveryId: d.id };
     }),
+    ...s.deliveries.filter(d => stageOf(s, d, now) === 'Arrived').map(d => (
+      { id: d.id, urgent: false, title: `${reg(d.assignedVehicleId)} has arrived`, detail: `Waiting for the driver to confirm at ${d.to.name}`, deliveryId: d.id })),
     ...documentAlerts(s, now).map(a => (
       { id: a.id, urgent: a.expired, title: a.text, detail: a.expired ? 'Cannot be dispatched until renewed' : 'Renew it soon', page: 'fleet' as const, vehicleId: s.vehicles.find(v => a.id.startsWith(`${v.id}-`))?.id })),
     ...s.serviceRecords.filter(r => r.status === 'Scheduled' && r.serviceDate <= day(now + 7 * DAY)).map(r => (

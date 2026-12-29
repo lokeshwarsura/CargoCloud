@@ -1,6 +1,6 @@
 import { AlertTriangle, ArrowRight, Clock } from 'lucide-react';
 import { needsAttention } from '../domain/advice';
-import { etaMinutes } from '../domain/fleet';
+import { etaMinutes, stageOf } from '../domain/fleet';
 import { formatDuration } from '../domain/routing';
 import { monthlySpend } from '../domain/stats';
 import { useFleet } from '../store';
@@ -18,7 +18,7 @@ export function Overview() {
   const hour = new Date(now).getHours();
   const moving = deliveries.filter(d => d.status === 'In Transit' && d.departedAt !== null);
   const waiting = deliveries.filter(d => d.status === 'Pending').length;
-  const next = [...moving].sort((a, b) => etaMinutes(state, a, now) - etaMinutes(state, b, now))[0];
+  const next = moving.filter(d => stageOf(state, d, now) !== 'Arrived').sort((a, b) => etaMinutes(state, a, now) - etaMinutes(state, b, now))[0];
   const months = monthlySpend(fuelRecords, serviceRecords);
   const [before, latest] = [months.at(-2), months.at(-1)];
   const spend = latest ? latest.fuel + latest.service : 0;

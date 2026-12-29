@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { ArrowUp, LocateFixed, PackagePlus, Search, Shuffle, Trash2 } from 'lucide-react';
 import type { VehicleType } from '../data/types';
 import { estimateTrip, type Estimate, type Trip } from '../domain/estimate';
+import { day } from '../domain/day';
 import { SPEED } from '../domain/fleet';
 import { bestOrder, fetchRoute, formatDuration, searchPlaces, type LiveRoute, type Pin, type Point } from '../domain/routing';
 import { useFleet } from '../store';
@@ -88,7 +89,8 @@ export function Planner() {
     try {
       const ordered = await bestOrder(pins);
       const same = ordered.every((p, i) => p === pins[i]);
-      setPins(ordered);
+      // Pins moved while waiting win over an answer for the old ones.
+      setPins(now => (now === pins ? ordered : now));
       setNote(same ? 'The stops are already in the best order.' : 'Stops reordered for a shorter drive.');
     } catch (err) {
       setNote((err as Error).message);
@@ -185,7 +187,7 @@ export function Planner() {
           { name: 'to', label: 'Destination name', value: stops[stops.length - 1].name, wide: true },
           { name: 'packageWeight', label: 'Weight (kg)', type: 'number', value: loadKg },
           { name: 'priority', label: 'Priority', options: ['Low', 'Medium', 'High', 'Critical'], value: 'Medium' },
-          { name: 'deliveryDate', label: 'Due date', type: 'date', value: new Date().toISOString().slice(0, 10), wide: true },
+          { name: 'deliveryDate', label: 'Due date', type: 'date', value: day(), wide: true },
         ]}
         onSave={v => {
           const refusal = send({ type: 'createDelivery', data: {

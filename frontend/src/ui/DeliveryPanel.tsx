@@ -3,7 +3,8 @@ import { Check, Link2, Sparkles } from 'lucide-react';
 import { PLACES, place } from '../data/places';
 import type { Delivery } from '../data/types';
 import { paperProblem, suggestAssignment, tripCost } from '../domain/advice';
-import { etaMinutes, travelledKm } from '../domain/fleet';
+import { day } from '../domain/day';
+import { etaMinutes, stageOf, travelledKm } from '../domain/fleet';
 import { pointAt, routeBetween } from '../domain/geo';
 import { formatDuration } from '../domain/routing';
 import { api, serverNow, useFleet } from '../store';
@@ -35,7 +36,7 @@ function Assign({ delivery }: { delivery: Delivery }) {
   const [picked, setPicked] = useState<{ driverId?: string; vehicleId?: string }>({});
   if ('problem' in idea) return <p role="alert" className="rounded-2xl bg-[#fde8e6] p-4 font-medium text-stop">{idea.problem}</p>;
   const trucks = vehicles.filter(v => v.status === 'Available' && v.capacity * 1000 >= delivery.packageWeight && !paperProblem(v, undefined, now));
-  const free = drivers.filter(d => d.status === 'Idle' && d.licenseExpiry >= new Date(now).toISOString().slice(0, 10));
+  const free = drivers.filter(d => d.status === 'Idle' && d.licenseExpiry >= day(now));
   const vehicleId = trucks.some(v => v.id === picked.vehicleId) ? picked.vehicleId! : idea.vehicleId;
   const driverId = free.some(d => d.id === picked.driverId) ? picked.driverId! : idea.driverId;
   return (
@@ -62,7 +63,7 @@ export function DeliveryPanel({ id }: { id: string }) {
   const close = () => show(null);
   if (!d) return <Drawer title={id} onClose={close}><p>This delivery no longer exists.</p></Drawer>;
 
-  const moving = d.status === 'In Transit', stopped = moving && d.departedAt === null;
+  const stage = stageOf(state, d, now), moving = d.status === 'In Transit', stopped = stage === 'Stopped';
   const vehicle = vehicles.find(v => v.id === d.assignedVehicleId), driver = drivers.find(x => x.id === d.assignedDriverId);
   const done = travelledKm(state, d, now);
   const idea = vehicle ? null : suggestAssignment(state, d, now);
@@ -76,13 +77,13 @@ export function DeliveryPanel({ id }: { id: string }) {
   return (
     <Drawer title={d.id} onClose={close}>
       <header>
-        <Tag>{stopped ? 'Stopped' : d.status}</Tag>
+        <Tag>{stage}</Tag>
         <h3 className="mt-3 text-3xl leading-tight font-bold">{d.to.name}</h3>
         <p className="mt-1 text-lg text-soft">from {d.from.name}</p>
       </header>
       {moving && (
         <div>
-          <p className="mb-2 flex justify-between"><b>{stopped ? 'Waiting for a repair' : `${formatDuration(etaMinutes(state, d, now))} away`}</b><span className="text-soft">{(d.km - done).toFixed(1)} km left{d.gps && ', live GPS'}</span></p>
+          <p className="mb-2 flex justify-between"><b>{stopped ? 'Waiting for a repair' : stage === 'Arrived' ? 'Waiting for the driver to confirm' : `${formatDuration(etaMinutes(state, d, now))} away`}</b><span className="text-soft">{(d.km - done).toFixed(1)} km left{d.gps && ', live GPS'}</span></p>
           <Progress done={done} total={d.km} stopped={stopped} />
         </div>
       )}
@@ -125,7 +126,7 @@ export function NewDelivery() {
         { name: 'destId', label: 'Destination', options: places, value: 'cp', wide: true },
         { name: 'packageWeight', label: 'Weight (kg)', type: 'number', value: 500 },
         { name: 'priority', label: 'Priority', options: ['Low', 'Medium', 'High', 'Critical'], value: 'Medium' },
-        { name: 'deliveryDate', label: 'Due date', type: 'date', value: new Date().toISOString().slice(0, 10), wide: true },
+        { name: 'deliveryDate', label: 'Due date', type: 'date', value: day(), wide: true },
       ]}
       onSave={v => {
         if (v.pickupId === v.destId) return 'Pickup and destination must be different places.';

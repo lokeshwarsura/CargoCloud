@@ -51,6 +51,10 @@ describe('needsAttention', () => {
     s.deliveries[1].departedAt = null;
     expect(needsAttention(s, now)[0]).toMatchObject({ id: 'DEL-302', title: 'DL 3CB 8952 has stopped', urgent: true });
   });
+  it('lists a truck waiting for its driver to confirm', () => {
+    const later = now + 9 * 3_600_000;
+    expect(needsAttention(seed(now), later).find(i => i.id === 'DEL-301')).toMatchObject({ title: 'DL 1CA 4582 has arrived', urgent: false, deliveryId: 'DEL-301' });
+  });
   it('makes an overdue delivery urgent', () => {
     const later = Date.parse('2027-01-02T06:00:00Z');
     expect(needsAttention(seed(now), later).find(i => i.id === 'DEL-304')).toMatchObject({ urgent: true });

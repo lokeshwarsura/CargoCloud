@@ -1,7 +1,7 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { randomBytes } from 'node:crypto';
 import type { User } from '../src/data/types.ts';
-import { check, etaMinutes, reduce, travelledKm, type Action, type FleetState } from '../src/domain/fleet.ts';
+import { check, etaMinutes, reduce, stageOf, travelledKm, type Action, type FleetState } from '../src/domain/fleet.ts';
 import { pointAt } from '../src/domain/geo.ts';
 import { openDatabase } from './db.ts';
 
@@ -39,7 +39,7 @@ async function readJson(req: IncomingMessage) {
   try { return JSON.parse(Buffer.concat(chunks).toString()); } catch { throw new Refused(400, 'Not valid JSON.'); }
 }
 
-export function createApp({ dbFile, password }: { dbFile: string; password: string }) {
+export function createApp({ dbFile, password, pingMs = 5000 }: { dbFile: string; password: string; pingMs?: number }) {
   const db = openDatabase(dbFile, password);
   let state = db.load();
   const streams = new Map<ServerResponse, string>(); // live connection -> session token
@@ -63,6 +63,7 @@ export function createApp({ dbFile, password }: { dbFile: string; password: stri
   }
 
   function act(user: User, body: Action & { proof?: { receivedBy?: string; image?: string } }) {
+    if (!body || typeof body.type !== 'string') throw new Refused(400, 'That request is incomplete.');
     const { proof, ...action } = body;
     const allowed = user.role === 'DRIVER' ? DRIVER_ACTIONS : MANAGER_ACTIONS;
     if (!allowed.has(action.type)) throw new Refused(403, 'You are not allowed to do that.');
@@ -71,7 +72,8 @@ export function createApp({ dbFile, password }: { dbFile: string; password: stri
       if (own?.assignedDriverId !== user.driverId) throw new Refused(403, 'That is not your delivery.');
       if (action.type === 'incident') action.driverName = user.name;
     }
-    const refusal = check(state, action);
+    let refusal: string | null;
+    try { refusal = check(state, action); } catch { throw new Refused(400, 'That request is incomplete.'); }
     if (refusal) throw new Refused(409, refusal);
     if (action.type === 'deliver') {
       const receivedBy = String(proof?.receivedBy ?? '').trim().slice(0, 80);
@@ -81,6 +83,7 @@ export function createApp({ dbFile, password }: { dbFile: string; password: stri
       if (image) db.saveProof(action.deliveryId, image);
       action.receivedBy = receivedBy || undefined;
     }
+    if (action.type === 'deleteDriver') db.removeDriver(action.id);
     apply(action);
   }
 
@@ -89,7 +92,7 @@ export function createApp({ dbFile, password }: { dbFile: string; password: stri
     if (!d) throw new Refused(404, 'This tracking link is not valid.');
     const now = Date.now(), moving = d.status === 'In Transit';
     return {
-      id: d.id, status: d.status, stopped: moving && d.departedAt === null, live: !!d.gps,
+      id: d.id, status: d.status, stopped: moving && d.departedAt === null, arrived: stageOf(state, d, now) === 'Arrived', live: !!d.gps,
       from: { name: d.from.name, lat: d.from.lat, lng: d.from.lng }, to: { name: d.to.name, lat: d.to.lat, lng: d.to.lng }, path: d.path,
       vehicle: state.vehicles.find(v => v.id === d.assignedVehicleId)?.registrationNumber ?? null,
       position: moving ? d.gps ?? pointAt(d.path, d.km, travelledKm(state, d, now)) : null,
@@ -179,12 +182,18 @@ export function createApp({ dbFile, password }: { dbFile: string; password: stri
       res.end(JSON.stringify({ error: e instanceof Refused ? e.message : 'Something went wrong on the server.' }));
     });
   });
-  const timer = setInterval(() => apply({ type: 'tick' }), 1000);
+  const timer = setInterval(() => {
+    // A briefly locked database file (a sync or backup tool) must not stop the server; the next tick retries.
+    try { apply({ type: 'tick' }); } catch (e) { console.error(e); }
+  }, 1000);
+  // Lets a screen tell a dead connection from a quiet one.
+  const ping = setInterval(() => { for (const res of streams.keys()) res.write('event: ping\ndata: 1\n\n'); }, pingMs);
 
   return {
     server,
     close() {
       clearInterval(timer);
+      clearInterval(ping);
       for (const res of streams.keys()) res.end();
       server.close();
       server.closeAllConnections();

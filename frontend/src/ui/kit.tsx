@@ -14,7 +14,7 @@ export function useNow(every = 1000) {
 
 const GOOD = 'bg-[#e3f5ea] text-good', BUSY = 'bg-[#e6effd] text-[#124a9e]', WAIT = 'bg-[#fdf0d9] text-warn', BAD = 'bg-[#fde8e6] text-stop';
 const TONES: Record<string, string> = {
-  Available: GOOD, Idle: GOOD, Delivered: GOOD, Completed: GOOD, 'In Transit': BUSY, Active: BUSY, Assigned: BUSY,
+  Available: GOOD, Idle: GOOD, Delivered: GOOD, Arrived: GOOD, Completed: GOOD, 'In Transit': BUSY, Active: BUSY, Assigned: BUSY,
   Pending: WAIT, Maintenance: WAIT, Scheduled: WAIT, High: WAIT, 'Out of Service': BAD, Stopped: BAD, Critical: BAD, Expired: BAD, 'Renew soon': WAIT, Valid: GOOD,
 };
 const LABELS: Record<string, string> = { Active: 'On a trip', Idle: 'Free', Available: 'Free', 'In Transit': 'On the road', Pending: 'Needs a truck', Assigned: 'Ready to leave', Maintenance: 'In service', Scheduled: 'Booked', 'Out of Service': 'Out of service', 'On Leave': 'On leave' };

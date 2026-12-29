@@ -3,19 +3,20 @@ import { useState } from 'react';
 import { PLACES } from '../data/places';
 import type { Vehicle } from '../data/types';
 import { vehicleDocuments } from '../domain/advice';
+import { day } from '../domain/day';
+import { stageOf } from '../domain/fleet';
 import { useFleet } from '../store';
-import { Drawer, Fact, FormModal, Tag, niceDate, rupees, type FieldSpec } from './kit';
+import { Drawer, Fact, FormModal, Tag, niceDate, rupees, type FieldSpec, useNow } from './kit';
 import { useShell } from './shell';
 
-const day = (ahead = 0) => new Date(Date.now() + ahead * 86_400_000).toISOString().slice(0, 10);
-export const paperState = (date: string) => (date < day() ? 'Expired' : date <= day(30) ? 'Renew soon' : 'Valid');
+export const paperState = (date: string) => (date < day() ? 'Expired' : date <= day(Date.now() + 30 * 86_400_000) ? 'Renew soon' : 'Valid');
 
 const fields = (v?: Vehicle): FieldSpec[] => [
   { name: 'registrationNumber', label: 'Registration number', value: v?.registrationNumber },
   { name: 'type', label: 'Type', options: ['Heavy Truck', 'Medium Truck', 'Light Cargo Van', 'Electric Delivery Van'], value: v?.type },
   { name: 'capacity', label: 'Capacity (tonnes)', type: 'number', value: v?.capacity },
   { name: 'fuelType', label: 'Fuel', options: ['Diesel', 'Petrol', 'CNG', 'Electric'], value: v?.fuelType },
-  { name: 'status', label: 'Status', options: [{ value: 'Available', label: 'Free' }, { value: 'Active', label: 'On a trip' }, { value: 'Maintenance', label: 'In service' }, 'Out of Service'], value: v?.status },
+  { name: 'status', label: 'Status', options: [{ value: 'Available', label: 'Free' }, ...(v?.status === 'Active' ? [{ value: 'Active', label: 'On a trip' }] : []), { value: 'Maintenance', label: 'In service' }, 'Out of Service'], value: v?.status },
   { name: 'mileage', label: 'Km per litre or charge', type: 'number', value: v?.mileage },
   { name: 'place', label: 'Parked at', options: [...new Set([...(v ? [v.location.name] : []), ...PLACES.map(p => p.name)])], value: v?.location.name, wide: true },
   { name: 'insuranceExpiry', label: 'Insurance expires', type: 'date', value: v?.insuranceExpiry },
@@ -38,7 +39,8 @@ export function VehicleForm({ vehicle, onClose }: { vehicle?: Vehicle; onClose: 
 }
 
 export function VehiclePanel({ id }: { id: string }) {
-  const { vehicles, drivers, deliveries, fuelRecords, serviceRecords, send } = useFleet();
+  const { state, vehicles, drivers, deliveries, fuelRecords, serviceRecords, send } = useFleet();
+  const now = useNow();
   const { show, ask, toast } = useShell();
   const [editing, setEditing] = useState(false);
   const v = vehicles.find(x => x.id === id);
@@ -52,13 +54,13 @@ export function VehiclePanel({ id }: { id: string }) {
       <header><Tag>{v.status}</Tag><h3 className="mt-3 text-3xl leading-tight font-bold">{v.registrationNumber}</h3><p className="mt-1 text-lg text-soft">{v.type}, carries {v.capacity} tonnes</p></header>
       {trip && (
         <button className="w-full rounded-2xl bg-mist p-5 text-left hover:bg-line" onClick={() => show({ kind: 'delivery', id: trip.id })}>
-          <span className="flex justify-between gap-3"><b className="text-lg">{trip.to.name}</b><Tag>{trip.status === 'In Transit' && trip.departedAt === null ? 'Stopped' : trip.status}</Tag></span>
+          <span className="flex items-start justify-between gap-3"><b className="text-lg">{trip.to.name}</b><Tag>{stageOf(state, trip, now)}</Tag></span>
           <span className="text-soft">{trip.id}, driven by {drivers.find(d => d.id === trip.assignedDriverId)?.name}</span>
         </button>
       )}
       <dl className="grid grid-cols-2 gap-x-4 gap-y-5">
         <Fact name="Fuel">{v.fuelType}</Fact><Fact name="Efficiency">{v.mileage} km per {v.fuelType === 'Electric' ? 'charge' : v.fuelType === 'CNG' ? 'kg' : 'litre'}</Fact>
-        <Fact name="Parked at">{v.status === 'Active' ? 'On a trip' : v.location.name}</Fact><Fact name="Spent on fuel">{rupees(Math.round(sum(fuel.map(r => r.totalCost))))}</Fact>
+        <Fact name="Where">{v.status === 'Active' ? 'On a trip' : v.location.name}</Fact><Fact name="Spent on fuel">{rupees(Math.round(sum(fuel.map(r => r.totalCost))))}</Fact>
       </dl>
       <section>
         <h3 className="mb-2 text-lg font-bold">Papers</h3>

@@ -72,10 +72,14 @@ export function openDatabase(file: string, password: string) {
   }
 
   const hashOf = (secret: string, salt: string) => scryptSync(secret, salt, 32).toString('hex');
+  const removeDriver = (driverId: string) => { db.prepare('DELETE FROM users WHERE driverId = ?').run(driverId); };
   function setUser(user: Omit<User, 'id'>, secret: string) {
     const salt = randomBytes(16).toString('hex');
-    if (user.driverId) db.prepare('DELETE FROM users WHERE driverId = ?').run(user.driverId);
-    db.prepare('INSERT INTO users VALUES (?,?,?,?,?,?,?)').run(randomBytes(8).toString('hex'), user.email.toLowerCase(), user.name, user.role, user.driverId, salt, hashOf(secret, salt));
+    // Together, so a refused email leaves the old login working.
+    transaction(() => {
+      if (user.driverId) removeDriver(user.driverId);
+      db.prepare('INSERT INTO users VALUES (?,?,?,?,?,?,?)').run(randomBytes(8).toString('hex'), user.email.toLowerCase(), user.name, user.role, user.driverId, salt, hashOf(secret, salt));
+    });
   }
   const publicUser = (r: Record<string, unknown>) => ({ id: r.id, email: r.email, name: r.name, role: r.role, driverId: r.driverId }) as User;
 
@@ -98,8 +102,9 @@ export function openDatabase(file: string, password: string) {
   if (!db.prepare('SELECT 1 FROM users LIMIT 1').get()) reset();
 
   return {
-    load, save, verify, setUser, reset,
+    load, save, verify, setUser, removeDriver, reset,
     createSession(userId: string) {
+      db.prepare('DELETE FROM sessions WHERE expires < ?').run(Date.now());
       const token = randomBytes(32).toString('hex');
       db.prepare('INSERT INTO sessions VALUES (?,?,?)').run(token, userId, Date.now() + 7 * 86_400_000);
       return token;

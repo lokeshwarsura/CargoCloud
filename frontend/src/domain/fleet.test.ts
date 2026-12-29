@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { seed } from '../data/seed';
-import { check, etaMinutes, nextId, reduce, travelledKm, type Action, type FleetState } from './fleet';
+import { check, etaMinutes, nextId, reduce, stageOf, travelledKm, type Action, type FleetState } from './fleet';
 
 const T0 = Date.parse('2026-12-29T06:00:00.000Z');
 const HOUR = 3_600_000;
@@ -19,13 +19,24 @@ describe('movement', () => {
     const s = base();
     expect(km(s, 'DEL-301', T0 + HOUR / 60) - km(s, 'DEL-301', T0)).toBeCloseTo(32 / 60);
   });
-  it('delivers on arrival and not before', () => {
-    const s = base();
-    expect(run(s, { type: 'tick' }, T0 + 1000)).toBe(s);
-    const done = run(s, { type: 'tick' }, T0 + 5 * HOUR);
-    expect(delivery(done, 'DEL-301').status).toBe('Delivered');
+  it('waits at the destination until someone confirms the delivery', () => {
+    const s = base(), later = T0 + 5 * HOUR;
+    expect(stageOf(s, delivery(s, 'DEL-301'), T0)).toBe('In Transit');
+    const there = run(s, { type: 'tick' }, later);
+    expect(delivery(there, 'DEL-301').status).toBe('In Transit');
+    expect(stageOf(there, delivery(there, 'DEL-301'), later)).toBe('Arrived');
+    expect(driver(there, 'D-201').status).toBe('Active');
+    const done = run(there, { type: 'deliver', deliveryId: 'DEL-301', receivedBy: 'Ravi' }, later);
+    expect(stageOf(done, delivery(done, 'DEL-301'), later)).toBe('Delivered');
     expect(vehicle(done, 'V-101').location.name).toBe(delivery(done, 'DEL-301').to.name);
     expect(driver(done, 'D-201').status).toBe('Idle');
+  });
+  it('counts a phone at the door as arrived, and a broken-down truck as stopped', () => {
+    const s = base(), { lat, lng } = delivery(s, 'DEL-301').to;
+    const there = run(s, { type: 'gps', deliveryId: 'DEL-301', lat, lng });
+    expect(stageOf(there, delivery(there, 'DEL-301'), T0)).toBe('Arrived');
+    const broken = run(s, incident);
+    expect(stageOf(broken, delivery(broken, 'DEL-301'), T0 + 5 * HOUR)).toBe('Stopped');
   });
   it('changes speed without the truck jumping', () => {
     const at = T0 + HOUR / 60, s = base(), fast = run(s, { type: 'setPace', pace: 60 }, at);
@@ -95,5 +106,67 @@ describe('rules', () => {
     const s = run(base(), { type: 'cancelDelivery', deliveryId: 'DEL-301' });
     expect(vehicle(s, 'V-101').status).toBe('Available');
     expect(driver(s, 'D-201').status).toBe('Idle');
+  });
+});
+
+describe('keeping trucks and drivers consistent', () => {
+  const book = (vehicleId: string, serviceDate: string): Action => ({ type: 'scheduleService', data: { vehicleId, serviceDate, serviceType: 'Routine Service', description: '', cost: 100 } });
+  it('does not free a truck that is on a trip when its service is completed', () => {
+    const s = run(base(), book('V-101', '2026-12-29'));
+    const id = s.serviceRecords.at(-1)!.id;
+    expect(vehicle(run(s, { type: 'completeService', id, cost: 5 }), 'V-101').status).toBe('Active');
+  });
+  it('keeps a truck working until its booked service day', () => {
+    expect(vehicle(run(base(), book('V-105', '2027-01-20')), 'V-105').status).toBe('Available');
+    expect(vehicle(run(base(), book('V-105', '2026-12-29')), 'V-105').status).toBe('Maintenance');
+    expect(vehicle(run(base(), book('V-101', '2026-12-29')), 'V-101').status).toBe('Active');
+  });
+  it('refuses to complete the same service twice', () => {
+    expect(check(base(), { type: 'completeService', id: 'M-502', cost: 5 }, T0)).toMatch(/already/);
+  });
+  it('refuses a status change for a truck or driver on a trip', () => {
+    const { id, ...truck } = vehicle(base(), 'V-101');
+    expect(check(base(), { type: 'saveVehicle', id, data: { ...truck, status: 'Available' } }, T0)).toMatch(/DEL-301/);
+    expect(check(base(), { type: 'saveVehicle', id, data: { ...truck, mileage: 5 } }, T0)).toBeNull();
+    expect(check(base(), { type: 'saveDriver', id: 'D-201', data: { ...driver(base(), 'D-201'), status: 'Idle' } }, T0)).toMatch(/DEL-301/);
+  });
+  it('refuses two trucks with the same registration and a truck that carries nothing', () => {
+    const data = { ...vehicle(base(), 'V-105'), status: 'Available' as const };
+    expect(check(base(), { type: 'saveVehicle', data: { ...data, registrationNumber: 'mh02ez8812' } }, T0)).toMatch(/already/);
+    expect(check(base(), { type: 'saveVehicle', data: { ...data, registrationNumber: 'KA 01 1', capacity: 0 } }, T0)).toMatch(/[Cc]apacity/);
+  });
+  it('only accepts a problem report while the truck is moving', () => {
+    const waiting = run(base(), assign('D-203', 'V-105'));
+    expect(check(waiting, { ...incident, deliveryId: 'DEL-303' } as Action, T0)).toMatch(/not on the road/);
+    const done = run(base(), { type: 'deliver', deliveryId: 'DEL-301' });
+    expect(vehicle(run(done, incident), 'V-101').status).toBe('Available');
+  });
+  it('explains why a trip cannot start, finish or be cancelled', () => {
+    expect(check(base(), { type: 'start', deliveryId: 'DEL-303' }, T0)).toMatch(/truck/);
+    expect(check(base(), { type: 'deliver', deliveryId: 'DEL-303' }, T0)).toMatch(/not on the road/);
+    expect(check(run(base(), { type: 'deliver', deliveryId: 'DEL-301' }), { type: 'cancelDelivery', deliveryId: 'DEL-301' }, T0)).toMatch(/delivered/);
+  });
+  it('blocks a start if papers ran out after the truck was assigned', () => {
+    const s = run(base(), assign('D-203', 'V-105'));
+    vehicle(s, 'V-105').insuranceExpiry = '2026-12-28';
+    expect(check(s, { type: 'start', deliveryId: 'DEL-303' }, T0)).toMatch(/insurance expired/);
+  });
+  it('leaves a cancelled truck where it stopped, not back at the pickup', () => {
+    const s = run(base(), { type: 'cancelDelivery', deliveryId: 'DEL-301' }, T0 + HOUR / 4);
+    const from = delivery(base(), 'DEL-301').from, at = vehicle(s, 'V-101').location;
+    expect(Math.hypot(at.lat - from.lat, at.lng - from.lng)).toBeGreaterThan(0.02);
+  });
+  it('does not give a new truck or driver the history of a deleted one', () => {
+    const s = run(base(), { type: 'deleteVehicle', id: 'V-105' });
+    const data = { ...vehicle(base(), 'V-105'), status: 'Available' as const };
+    expect(run(s, { type: 'saveVehicle', data }).vehicles.at(-1)!.id).toBe('V-106');
+  });
+  it('refuses amounts and speeds that make no sense', () => {
+    const fuel = { vehicleId: 'V-101', date: '2026-12-29', fuelQuantity: 10, costPerUnit: 90, totalCost: 900, odometerReading: 1 };
+    expect(check(base(), { type: 'addFuel', data: fuel }, T0)).toBeNull();
+    expect(check(base(), { type: 'addFuel', data: { ...fuel, fuelQuantity: 0 } }, T0)).toMatch(/more than 0/);
+    expect(check(base(), { type: 'addFuel', data: { ...fuel, date: '2027-03-01' } }, T0)).toMatch(/future/);
+    expect(check(base(), { type: 'setPace', pace: 0 }, T0)).toMatch(/[Ss]peed/);
+    expect(check(base(), { type: 'gps', deliveryId: 'DEL-301', lat: 200, lng: 77 }, T0)).toMatch(/location/);
   });
 });

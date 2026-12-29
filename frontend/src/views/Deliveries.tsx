@@ -23,7 +23,7 @@ export function Deliveries() {
         <div className="flex flex-wrap items-center justify-between gap-3">
           <Tabs name="Status" value={stage} onChange={setStage} options={[['All', 'All', deliveries.length], ...STAGES.map(s => [s, label(s), deliveries.filter(d => d.status === s).length] as const)]} />
           <div className="flex w-full gap-2 md:w-auto">
-            <div className="relative flex-1 md:w-60"><Search size={17} className="pointer-events-none absolute top-1/2 left-3.5 -translate-y-1/2 text-soft" /><input aria-label="Filter deliveries" placeholder="Filter by place or number" value={text} onChange={e => setText(e.target.value)} className="!pl-10" /></div>
+            <div className="relative flex-1 md:w-60"><Search size={17} className="pointer-events-none absolute top-1/2 left-3.5 -translate-y-1/2 text-soft" /><input aria-label="Filter deliveries" placeholder="Place or number" value={text} onChange={e => setText(e.target.value)} className="!pl-10" /></div>
             <select aria-label="Sort by" value={sort} onChange={e => setSort(e.target.value as typeof sort)} className="!w-auto"><option value="due">Due first</option><option value="priority">Priority</option><option value="newest">Newest</option></select>
           </div>
         </div>

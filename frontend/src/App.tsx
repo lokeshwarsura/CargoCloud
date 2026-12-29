@@ -1,4 +1,4 @@
-import { Suspense, lazy, useState, type FormEvent } from 'react';
+import { Suspense, lazy, useEffect, useRef, useState, type FormEvent } from 'react';
 import { Bell, ChevronDown, House, IndianRupee, LogOut, Map as MapIcon, Package, Plus, RotateCcw, Route, Search, Truck, WifiOff } from 'lucide-react';
 import { useFleet } from './store';
 import { DeliveryPanel, NewDelivery } from './ui/DeliveryPanel';
@@ -79,6 +79,13 @@ function Office() {
   const { user, role, pace, send, notifications, logout, reset, online } = useFleet();
   const { page, go, panel, show, ask } = useShell();
   const [alerts, setAlerts] = useState(false);
+  const menu = useRef<HTMLDetailsElement>(null);
+  useEffect(() => {
+    const outside = (e: Event) => { if (menu.current && !menu.current.contains(e.target as Node)) menu.current.open = false; };
+    document.addEventListener('pointerdown', outside);
+    document.addEventListener('focusin', outside);
+    return () => { document.removeEventListener('pointerdown', outside); document.removeEventListener('focusin', outside); };
+  }, []);
   const isDriver = role === 'DRIVER';
   const unread = notifications.filter(n => n.status === 'Unread').length;
   const View = isDriver ? Driver : VIEWS[page].view;
@@ -100,7 +107,7 @@ function Office() {
             <button className="btn !px-3 xl:!px-4" onClick={() => show({ kind: 'new-delivery' })} aria-label="New delivery"><Plus size={18} /><span className="hidden xl:inline">New delivery</span></button>
             <button className="btn-icon relative" aria-label={`Activity, ${unread} unread`} onClick={() => setAlerts(true)}><Bell size={20} />{unread > 0 && <span className="absolute top-1 right-1 min-w-4.5 rounded-full bg-stop px-1 text-xs leading-[18px] font-bold text-white">{unread}</span>}</button>
           </>}
-          <details className="relative">
+          <details ref={menu} className="relative" onClick={e => { if ((e.target as Element).closest('div button')) e.currentTarget.open = false; }}>
             <summary className="flex h-10 items-center gap-1 rounded-xl px-1.5 hover:bg-mist" aria-label="Account">
               <span aria-hidden="true" className="grid h-8 w-8 place-items-center rounded-full bg-line text-sm font-bold">{user!.name.split(' ').map(w => w[0]).slice(0, 2).join('')}</span><ChevronDown size={16} className="text-soft" />
             </summary>
@@ -140,9 +147,9 @@ function Toast() {
 }
 
 export default function App() {
-  const { ready, user } = useFleet();
+  const { ready, user, online } = useFleet();
   const track = new URLSearchParams(location.search).get('track');
   if (track) return <Suspense fallback={<Loading />}><Track token={track} /></Suspense>;
-  if (!ready) return <Loading />;
+  if (!ready) return online ? <Loading /> : <p role="status" className="p-8 text-lg">Cannot reach the server. Trying again…</p>;
   return user ? <ShellProvider><Office /><Toast /></ShellProvider> : <SignIn />;
 }

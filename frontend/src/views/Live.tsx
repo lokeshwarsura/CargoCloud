@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { etaMinutes, travelledKm } from '../domain/fleet';
+import { etaMinutes, stageOf, travelledKm } from '../domain/fleet';
 import { formatDuration } from '../domain/routing';
 import { useFleet } from '../store';
 import { FleetMap } from '../ui/FleetMap';
@@ -25,11 +25,11 @@ export function Live() {
         </div>
         <ul className="min-h-0 flex-1 divide-y divide-line overflow-y-auto border-t border-line">
           {shown.map(({ v, trip }) => {
-            const stopped = trip?.departedAt === null, on = selected === v.id;
+            const stage = trip && stageOf(state, trip, now), stopped = stage === 'Stopped', on = selected === v.id;
             return (
               <li key={v.id} className={on ? 'bg-mist' : ''}>
                 <button className="block w-full px-4 py-4 text-left hover:bg-mist lg:px-6" aria-pressed={on} onClick={() => setSelected(on ? null : v.id)}>
-                  <span className="flex items-center justify-between gap-3"><b className="text-lg leading-tight">{v.registrationNumber}</b>{trip && !stopped ? <b className="text-lg leading-tight">{formatDuration(etaMinutes(state, trip, now))}</b> : <Tag>{stopped ? 'Stopped' : v.status}</Tag>}</span>
+                  <span className="flex items-center justify-between gap-3"><b className="text-lg leading-tight">{v.registrationNumber}</b>{trip && stage === 'In Transit' ? <b className="text-lg leading-tight">{formatDuration(etaMinutes(state, trip, now))}</b> : <Tag>{stage ?? v.status}</Tag>}</span>
                   {trip ? <>
                     <span className="mt-1 mb-2.5 block text-soft">to {trip.to.name}, {drivers.find(d => d.id === trip.assignedDriverId)?.name}</span>
                     <Progress done={travelledKm(state, trip, now)} total={trip.km} stopped={stopped} />

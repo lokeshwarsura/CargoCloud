@@ -32,6 +32,11 @@ describe('fetchRoute', () => {
     expect(route.offRoad).toEqual([{ pin: 3, km: 5 }]);
     expect(asked[2]).toContain('/77,28.4;77.1,28.5;80,7?');
   });
+  it('keeps the line for a very long route small enough to save', async () => {
+    const coordinates = Array.from({ length: 30000 }, (_, i) => [70 + i / 3000, 20 + Math.sin(i / 8) / 100]);
+    const fake = (() => reply({ code: 'Ok', routes: [{ distance: 3_000_000, duration: 100, geometry: { coordinates } }] })) as typeof fetch;
+    expect((await fetchRoute(pins, fake)).path.length).toBeLessThanOrEqual(2000);
+  });
   it('explains when there is no road between the pins', async () => {
     const fake = (() => reply({ code: 'NoRoute' }, 400)) as typeof fetch;
     await expect(fetchRoute(pins, fake)).rejects.toThrow('No road route');

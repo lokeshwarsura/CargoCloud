@@ -1,6 +1,7 @@
 import type { Delivery, Driver, FuelRecord, Notification, Point, ServiceRecord, Vehicle, VehicleType } from '../data/types';
 import { paperProblem } from './advice';
-import { kmAlong } from './geo';
+import { day } from './day';
+import { kmAlong, pointAt } from './geo';
 
 export interface FleetState {
   pace: number; // how many times faster than real time the simulation runs
@@ -43,6 +44,9 @@ export const SPEED: Record<VehicleType, number> = {
 export const nextId = (prefix: string, base: number, items: { id: string }[]) =>
   prefix + (items.reduce((max, i) => Math.max(max, Number(i.id.slice(prefix.length)) || 0), base) + 1);
 
+/** Ids that records still mention, so a new truck or driver never inherits a deleted one's history. */
+const past = (ids: (string | null)[]) => ids.filter(id => id !== null).map(id => ({ id }));
+
 export const speedOf = (s: FleetState, d: Delivery) =>
   SPEED[s.vehicles.find(v => v.id === d.assignedVehicleId)?.type ?? 'Medium Truck'];
 
@@ -56,8 +60,16 @@ export function travelledKm(s: FleetState, d: Delivery, now: number) {
 export const etaMinutes = (s: FleetState, d: Delivery, now: number) =>
   Math.ceil(((d.km - travelledKm(s, d, now)) / speedOf(s, d)) * 60);
 
+/** Where a delivery stands. An arrived truck stays on its trip until the delivery is confirmed. */
+export function stageOf(s: FleetState, d: Delivery, now: number): Delivery['status'] | 'Stopped' | 'Arrived' {
+  if (d.status !== 'In Transit') return d.status;
+  if (d.departedAt === null) return 'Stopped';
+  return d.km - travelledKm(s, d, now) < 0.1 ? 'Arrived' : 'In Transit';
+}
+
 const onARun = (d: Delivery) => d.status === 'Assigned' || d.status === 'In Transit';
-const isPoint = (p: Partial<Point> | undefined) => Number.isFinite(p?.lat) && Number.isFinite(p?.lng);
+const isPoint = (p: Partial<Point> | undefined) => Number.isFinite(p?.lat) && Number.isFinite(p?.lng) && Math.abs(p!.lat!) <= 90 && Math.abs(p!.lng!) <= 180;
+const plate = (registration: string) => registration.replace(/\s/g, '').toUpperCase();
 
 /** Why an action can't be done, in words for the user, or null if it can. */
 export function check(s: FleetState, a: Action, now = Date.now()): string | null {
@@ -81,6 +93,42 @@ export function check(s: FleetState, a: Action, now = Date.now()): string | null
       return `${vehicle.registrationNumber} carries up to ${max.toLocaleString('en-US')} kg. This load is ${delivery.packageWeight.toLocaleString('en-US')} kg.`;
     return paperProblem(vehicle, driver, now);
   }
+  if (a.type === 'saveVehicle' || a.type === 'saveDriver') {
+    const truck = a.type === 'saveVehicle';
+    const saved = (truck ? s.vehicles : s.drivers).find(x => x.id === a.id);
+    if (a.id && !saved) return `${a.id} no longer exists.`;
+    const trip = s.deliveries.find(d => onARun(d) && a.id && (truck ? d.assignedVehicleId : d.assignedDriverId) === a.id);
+    if (trip && saved && a.data.status !== saved.status) return `The status cannot change during delivery ${trip.id}.`;
+    if (!trip && a.data.status === 'Active') return 'Assign a delivery to put this on a trip.';
+  }
+  if (a.type === 'saveVehicle') {
+    if (!(a.data.capacity > 0) || !(a.data.mileage > 0)) return 'Capacity and mileage must be more than 0.';
+    if (s.vehicles.some(v => v.id !== a.id && plate(v.registrationNumber) === plate(a.data.registrationNumber))) return `${a.data.registrationNumber} is already in the fleet.`;
+  }
+  if (a.type === 'start' || a.type === 'deliver' || a.type === 'resume' || a.type === 'incident' || a.type === 'cancelDelivery') {
+    const d = s.deliveries.find(x => x.id === a.deliveryId);
+    if (!d) return 'This delivery no longer exists.';
+    if (a.type === 'cancelDelivery') return d.status === 'Delivered' ? `${d.id} is already delivered.` : null;
+    if (a.type === 'start') {
+      if (d.status === 'Pending') return 'Assign a truck and driver first.';
+      if (d.status !== 'Assigned') return `${d.id} has already started.`;
+      const vehicle = s.vehicles.find(v => v.id === d.assignedVehicleId);
+      return vehicle ? paperProblem(vehicle, s.drivers.find(x => x.id === d.assignedDriverId), now) : 'The truck no longer exists.';
+    }
+    if (d.status !== 'In Transit') return `${d.id} is not on the road.`;
+    if (a.type === 'incident' && d.departedAt === null) return `${d.id} is already stopped.`;
+    if (a.type === 'resume' && d.departedAt !== null) return `${d.id} is already moving.`;
+  }
+  if (a.type === 'addFuel') {
+    if (!(a.data.fuelQuantity > 0) || !(a.data.costPerUnit > 0)) return 'Quantity and rate must be more than 0.';
+    if (a.data.date > day(now)) return 'The date cannot be in the future.';
+  }
+  if (a.type === 'scheduleService' && !(a.data.cost >= 0)) return 'Cost cannot be less than 0.';
+  if (a.type === 'completeService') {
+    if (s.serviceRecords.find(r => r.id === a.id)?.status !== 'Scheduled') return 'This service is already completed.';
+    if (!(a.cost >= 0)) return 'Cost cannot be less than 0.';
+  }
+  if (a.type === 'setPace' && !(a.pace > 0 && a.pace <= 1000)) return 'That speed is not available.';
   if (a.type === 'gps' && !isPoint(a)) return 'That location is not valid.';
   if (a.type === 'deleteDriver' || a.type === 'deleteVehicle') {
     const busy = s.deliveries.find(d => onARun(d) && (a.type === 'deleteDriver' ? d.assignedDriverId : d.assignedVehicleId) === a.id);
@@ -104,7 +152,7 @@ const release = (s: FleetState, d: Delivery): FleetState => ({
   vehicles: s.vehicles.map(v => (v.id === d.assignedVehicleId && v.status === 'Active' ? { ...v, status: 'Available' } : v)),
 });
 
-function arrive(s: FleetState, d: Delivery, at: string, receivedBy: string | null): FleetState {
+function complete(s: FleetState, d: Delivery, at: string, receivedBy: string | null): FleetState {
   const next = release(s, d);
   return notify({
     ...next,
@@ -123,12 +171,9 @@ export function reduce(s: FleetState, a: Action, meta: Meta): FleetState {
     case 'tick': {
       // A phone that has gone quiet must not leave its truck frozen on the map.
       const quiet = s.deliveries.some(d => d.gps && now - d.gps.at > 120_000);
-      const state = quiet
+      return quiet
         ? { ...s, deliveries: s.deliveries.map(d => (d.gps && now - d.gps.at > 120_000 ? { ...d, gps: null, departedAt: d.departedAt === null ? null : now } : d)) }
         : s;
-      return state.deliveries
-        .filter(d => d.status === 'In Transit' && d.departedAt !== null && !d.gps && travelledKm(state, d, now) >= d.km)
-        .reduce((next, d) => arrive(next, d, meta.at, null), state);
     }
     case 'setPace':
       // Bank the distance driven so far, so changing speed never moves a truck.
@@ -138,7 +183,7 @@ export function reduce(s: FleetState, a: Action, meta: Meta): FleetState {
         deliveries: s.deliveries.map(d => (d.departedAt === null ? d : { ...d, travelledKm: travelledKm(s, d, now), departedAt: now })),
       };
     case 'saveVehicle':
-      return { ...s, vehicles: a.id ? patch(s.vehicles, a.id, a.data) : [...s.vehicles, { ...a.data, id: nextId('V-', 100, s.vehicles) }] };
+      return { ...s, vehicles: a.id ? patch(s.vehicles, a.id, a.data) : [...s.vehicles, { ...a.data, id: nextId('V-', 100, [...s.vehicles, ...past(s.deliveries.map(d => d.assignedVehicleId)), ...past(s.fuelRecords.map(r => r.vehicleId)), ...past(s.serviceRecords.map(r => r.vehicleId))]) }] };
     case 'deleteVehicle':
       return {
         ...s,
@@ -149,7 +194,7 @@ export function reduce(s: FleetState, a: Action, meta: Meta): FleetState {
       return {
         ...s,
         drivers: a.id ? patch(s.drivers, a.id, a.data)
-          : [...s.drivers, { ...a.data, id: nextId('D-', 200, s.drivers), assignedVehicleId: null, performanceScore: 85 }],
+          : [...s.drivers, { ...a.data, id: nextId('D-', 200, [...s.drivers, ...past(s.deliveries.map(d => d.assignedDriverId))]), assignedVehicleId: null, performanceScore: 85 }],
       };
     case 'deleteDriver':
       return { ...s, drivers: s.drivers.filter(d => d.id !== a.id) };
@@ -178,7 +223,7 @@ export function reduce(s: FleetState, a: Action, meta: Meta): FleetState {
     }
     case 'deliver': {
       const d = find(a.deliveryId);
-      return d?.status === 'In Transit' ? arrive(s, d, meta.at, a.receivedBy ?? null) : s;
+      return d?.status === 'In Transit' ? complete(s, d, meta.at, a.receivedBy ?? null) : s;
     }
     case 'gps': {
       const d = find(a.deliveryId);
@@ -203,7 +248,12 @@ export function reduce(s: FleetState, a: Action, meta: Meta): FleetState {
       const d = find(a.deliveryId);
       if (!d) return s;
       const freed = onARun(d) ? release(s, d) : s;
-      return { ...freed, deliveries: freed.deliveries.filter(x => x.id !== d.id) };
+      const at = d.status === 'In Transit' ? d.gps ?? pointAt(d.path, d.km, travelledKm(s, d, now)) : null;
+      return {
+        ...freed,
+        deliveries: freed.deliveries.filter(x => x.id !== d.id),
+        vehicles: at ? patch(freed.vehicles, d.assignedVehicleId, { location: { name: `Roadside, towards ${d.to.name}`, lat: at.lat, lng: at.lng } }) : freed.vehicles,
+      };
     }
     case 'incident': {
       const d = find(a.deliveryId);
@@ -220,7 +270,8 @@ export function reduce(s: FleetState, a: Action, meta: Meta): FleetState {
       return {
         ...s,
         serviceRecords: [...s.serviceRecords, { ...a.data, id: nextId('M-', 500, s.serviceRecords), status: 'Scheduled' }],
-        vehicles: patch(s.vehicles, a.data.vehicleId, { status: 'Maintenance' }),
+        // A free truck comes off the road on the day of the service, not when it is booked.
+        vehicles: s.vehicles.map(v => (v.id === a.data.vehicleId && v.status === 'Available' && a.data.serviceDate <= day(now) ? { ...v, status: 'Maintenance' } : v)),
       };
     case 'completeService': {
       const record = s.serviceRecords.find(r => r.id === a.id);
@@ -228,7 +279,7 @@ export function reduce(s: FleetState, a: Action, meta: Meta): FleetState {
       return {
         ...s,
         serviceRecords: patch(s.serviceRecords, a.id, { status: 'Completed', cost: a.cost }),
-        vehicles: patch(s.vehicles, record.vehicleId, { status: 'Available' }),
+        vehicles: s.deliveries.some(d => onARun(d) && d.assignedVehicleId === record.vehicleId) ? s.vehicles : patch(s.vehicles, record.vehicleId, { status: 'Available' }),
       };
     }
     case 'readNotifications':

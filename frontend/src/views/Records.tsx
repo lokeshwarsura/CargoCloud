@@ -2,12 +2,12 @@ import { useState } from 'react';
 import { Download, Plus } from 'lucide-react';
 import type { ServiceRecord } from '../data/types';
 import { monthlySpend, serviceByType } from '../domain/stats';
+import { day } from '../domain/day';
 import { useFleet } from '../store';
 import { useShell } from '../ui/shell';
 import { MonthlyChart, RankedBars } from '../ui/charts';
 import { FormModal, Page, Tabs, Tag, downloadCsv, niceDate, rupees } from '../ui/kit';
 
-const today = () => new Date().toISOString().slice(0, 10);
 
 export function Records() {
   const { vehicles, fuelRecords, serviceRecords, send } = useFleet();
@@ -57,8 +57,8 @@ export function Records() {
               <thead><tr><th>Truck</th><th>Work</th><th>Date</th><th className="text-right">Cost</th><th>Status</th><th><span className="sr-only">Actions</span></th></tr></thead>
               <tbody>{[...serviceRecords].sort((a, b) => b.serviceDate.localeCompare(a.serviceDate)).map(r => (
                 <tr key={r.id}>
-                  <td>{plate(r.vehicleId)}</td><td className="!whitespace-normal"><div className="min-w-48 font-bold">{r.serviceType}<div className="font-normal text-soft">{r.description}</div></div></td>
-                  <td>{niceDate(r.serviceDate)}</td><td className="text-right font-bold">{rupees(r.cost)}</td><td><Tag>{r.status}</Tag></td>
+                  <td>{plate(r.vehicleId)}</td><td className="!whitespace-normal"><div className="font-bold md:min-w-48">{r.serviceType}<div className="font-normal text-soft">{r.description}</div></div></td>
+                  <td data-label="Date">{niceDate(r.serviceDate)}</td><td data-label="Cost" className="text-right font-bold">{rupees(r.cost)}</td><td data-label="Status"><Tag>{r.status}</Tag></td>
                   <td className="text-right">{r.status === 'Scheduled' && <button className="btn-quiet" onClick={() => setForm(r)}>Complete</button>}</td>
                 </tr>
               ))}</tbody>
@@ -67,7 +67,7 @@ export function Records() {
             <table className="data-table">
               <thead><tr><th>Truck</th><th>Date</th><th className="text-right">Quantity</th><th className="text-right">Rate</th><th className="text-right">Total</th><th className="text-right">Odometer</th></tr></thead>
               <tbody>{[...fuelRecords].sort((a, b) => b.date.localeCompare(a.date)).map(r => (
-                <tr key={r.id}><td>{plate(r.vehicleId)}</td><td>{niceDate(r.date)}</td><td className="text-right">{r.fuelQuantity}</td><td className="text-right">{rupees(r.costPerUnit)}</td><td className="text-right font-bold">{rupees(r.totalCost)}</td><td className="text-right">{r.odometerReading.toLocaleString('en-IN')} km</td></tr>
+                <tr key={r.id}><td>{plate(r.vehicleId)}</td><td data-label="Date">{niceDate(r.date)}</td><td data-label="Quantity" className="text-right">{r.fuelQuantity}</td><td data-label="Rate" className="text-right">{rupees(r.costPerUnit)}</td><td data-label="Total" className="text-right font-bold">{rupees(r.totalCost)}</td><td data-label="Odometer" className="text-right">{r.odometerReading.toLocaleString('en-IN')} km</td></tr>
               ))}</tbody>
             </table>
           )}
@@ -77,7 +77,7 @@ export function Records() {
       {form === 'fuel' && <FormModal title="Add fuel" save="Save fuel entry" onClose={close}
         fields={[
           { name: 'vehicleId', label: 'Truck', options: trucks },
-          { name: 'date', label: 'Date', type: 'date', value: today() },
+          { name: 'date', label: 'Date', type: 'date', value: day() },
           { name: 'fuelQuantity', label: 'Quantity (litres, kg or kWh)', type: 'number' },
           { name: 'costPerUnit', label: 'Rate (₹)', type: 'number' },
           { name: 'odometerReading', label: 'Odometer (km)', type: 'number' },
@@ -87,7 +87,7 @@ export function Records() {
         fields={[
           { name: 'vehicleId', label: 'Truck', options: trucks },
           { name: 'serviceType', label: 'Work', options: ['Routine Service', 'Engine Repair', 'Brake Replacement', 'Tire Rotation', 'Pollution/Insurance Inspection'] },
-          { name: 'serviceDate', label: 'Date', type: 'date', value: today() },
+          { name: 'serviceDate', label: 'Date', type: 'date', value: day() },
           { name: 'cost', label: 'Estimated cost (₹)', type: 'number' },
           { name: 'description', label: 'Notes' },
         ]}

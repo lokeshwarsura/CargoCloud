@@ -35,6 +35,24 @@
   .data-table th { @apply border-b border-line px-4 py-3 text-sm font-medium text-soft whitespace-nowrap; }
   .data-table td { @apply border-b border-line px-4 py-3.5 whitespace-nowrap; }
   .data-table tr:last-child td { @apply border-b-0; }
+
+  /* On a phone each row becomes a block of label and value lines, so nothing hides off the right edge. */
+  @media (width < 48rem) {
+    .data-table, .data-table tbody { display: block; }
+    .data-table thead { @apply sr-only; }
+    .data-table tr { @apply block border-b border-line px-4 py-3 last:border-b-0; }
+    .data-table td { @apply flex min-h-9 items-center justify-between gap-6 border-0 p-0 text-right whitespace-normal; }
+    .data-table td:first-child, .data-table td:not([data-label]) { @apply justify-start text-left; }
+    .data-table td[data-label]::before { content: attr(data-label); @apply flex-none text-sm font-medium text-soft; }
+    .data-table td:empty { display: none; }
+  }
+}
+
+@media (width < 64rem), (pointer: coarse) {
+  /* iPhones zoom the page when a field's text is smaller than 16px. */
+  input, select, textarea { font-size: 16px; }
+  /* A taller touch area that does not move the text around it. */
+  .link { padding-block: 10px; margin-block: -10px; }
 }
 
 .leaflet-container { font-family: inherit; z-index: 0; background: #e9ebee; }

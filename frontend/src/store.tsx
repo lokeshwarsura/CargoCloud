@@ -9,6 +9,12 @@ let clockOffset = 0;
 /** The server's time, so a phone with a wrong clock still shows trucks in the right place. */
 export const serverNow = () => Date.now() + clockOffset;
 
+class ApiError extends Error {
+  status: number;
+  constructor(message: string, status: number) { super(message); this.status = status; }
+}
+const signedOut = (e: unknown) => e instanceof ApiError && e.status === 401;
+
 export async function api(path: string, body?: unknown) {
   let res: Response;
   try {
@@ -17,7 +23,7 @@ export async function api(path: string, body?: unknown) {
     throw new Error('Cannot reach the server. Is it running?');
   }
   const data = await res.json().catch(() => null);
-  if (!res.ok) throw new Error(data?.error ?? 'Cannot reach the server. Is it running?');
+  if (!res.ok) throw new ApiError(data?.error ?? 'Cannot reach the server. Is it running?', res.status);
   return data;
 }
 
@@ -37,21 +43,44 @@ function useStore() {
   };
 
   useEffect(() => {
-    api('/api/state').then(receive).catch(() => {}).finally(() => setReady(true));
+    let timer = 0, gone = false;
+    const load = () => api('/api/state')
+      .then(data => { if (!gone) { receive(data); setOnline(true); setReady(true); } })
+      .catch(e => {
+        if (gone) return;
+        // Only a real "not signed in" shows the sign-in page; otherwise the server is down, so keep trying.
+        if (signedOut(e)) { setOnline(true); setReady(true); }
+        else { setOnline(false); timer = window.setTimeout(load, 2000); }
+      });
+    load();
+    return () => { gone = true; clearTimeout(timer); };
   }, []);
 
   // Live updates: the server pushes every change to every signed-in screen.
   const userId = session.user?.id;
   useEffect(() => {
     if (!userId) return;
-    const events = new EventSource('/api/events');
-    events.onmessage = e => { setOnline(true); receive(JSON.parse(e.data)); };
-    events.onerror = () => {
-      setOnline(false);
-      // A refused connection does not retry by itself; find out whether we were signed out.
-      if (events.readyState === EventSource.CLOSED) api('/api/state').catch(() => setSession({ user: null, state: EMPTY }));
+    let events: EventSource | undefined, timer = 0, gone = false;
+    // Silence for 12 s (the server signals every 5 s) means the connection is dead, even if the browser has not noticed.
+    const alive = () => { clearTimeout(timer); timer = window.setTimeout(retry, 12_000); };
+    const connect = () => {
+      const source = events = new EventSource('/api/events');
+      source.onmessage = e => { setOnline(true); receive(JSON.parse(e.data)); alive(); };
+      source.addEventListener('ping', alive);
+      source.onerror = () => { source.close(); setOnline(false); clearTimeout(timer); timer = window.setTimeout(retry, 2000); };
+      alive();
     };
-    return () => events.close();
+    const retry = () => {
+      events?.close();
+      setOnline(false);
+      api('/api/state').then(() => { if (!gone) connect(); }).catch(e => {
+        if (gone) return;
+        if (signedOut(e)) { setOnline(true); setSession({ user: null, state: EMPTY }); }
+        else timer = window.setTimeout(retry, 2000);
+      });
+    };
+    connect();
+    return () => { gone = true; clearTimeout(timer); events?.close(); };
   }, [userId]);
 
   const actions = useMemo(() => ({
