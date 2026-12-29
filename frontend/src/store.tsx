@@ -18,12 +18,14 @@ const signedOut = (e: unknown) => e instanceof ApiError && e.status === 401;
 export async function api(path: string, body?: unknown) {
   let res: Response;
   try {
-    res = await fetch(path, body === undefined ? undefined : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    res = await fetch(path, body === undefined
+      ? { signal: AbortSignal.timeout(15_000) }
+      : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(60_000) }); // photos take a while on mobile data
   } catch {
-    throw new Error('Cannot reach the server. Is it running?');
+    throw new Error('Cannot reach CargoCloud. Check your connection.');
   }
   const data = await res.json().catch(() => null);
-  if (!res.ok) throw new ApiError(data?.error ?? 'Cannot reach the server. Is it running?', res.status);
+  if (!res.ok) throw new ApiError(data?.error ?? 'Cannot reach CargoCloud. Check your connection.', res.status);
   return data;
 }
 
@@ -54,7 +56,8 @@ function useStore() {
       setSession({ user: data.user!, state: data.state });
     }
   }, []);
-  const signOut = useCallback(() => { versionRef.current = -1; setSession({ user: null, state: EMPTY }); }, []);
+  const visit = useRef(0); // goes up at each sign-out, so an answer to an earlier session is ignored
+  const signOut = useCallback(() => { visit.current++; versionRef.current = -1; setError(null); setSession({ user: null, state: EMPTY }); }, []);
 
   useEffect(() => {
     let timer = 0, gone = false;
@@ -89,10 +92,29 @@ function useStore() {
     return () => { gone = true; clearTimeout(timer); document.removeEventListener('visibilitychange', poll); };
   }, [userId, receive, signOut]);
 
+  /** Sends an action and waits for the server: null when it is saved, or what went wrong. */
+  const submit = useCallback(async (action: Action, proof?: Proof): Promise<string | null> => {
+    const refusal = check(stateRef.current, action, serverNow());
+    if (refusal) return refusal;
+    const mine = visit.current;
+    try {
+      const data = await api('/api/action', { ...action, proof });
+      if (mine === visit.current) receive(data);
+      return null;
+    } catch (e) {
+      if (mine !== visit.current) return null;
+      if (signedOut(e)) signOut();
+      return (e as Error).message;
+    }
+  }, [receive, signOut]);
+
   const actions = useMemo(() => ({
-    send(action: Action, proof?: Proof): string | null {
+    submit,
+    /** The same without waiting: returns a reason to refuse at once, and shows a later problem as a message. */
+    send(action: Action): string | null {
       const refusal = check(stateRef.current, action, serverNow());
-      if (!refusal) api('/api/action', { ...action, proof }).then(receive).catch((e: Error) => setError(e.message));
+      // A missed position is followed by another in seconds, so it is not worth a message.
+      if (!refusal) submit(action).then(problem => { if (problem && action.type !== 'gps' && action.type !== 'gpsOff') setError(problem); });
       return refusal;
     },
     async login(email: string, password: string) {
@@ -105,12 +127,13 @@ function useStore() {
       }
     },
     async logout() {
+      sessionStorage.removeItem('sharing');
       await api('/api/logout', {}).catch(() => {});
       signOut();
     },
     reset: () => api('/api/reset', {}).then(() => location.reload()).catch((e: Error) => setError(e.message)),
     dismissError: () => setError(null),
-  }), [receive, signOut]);
+  }), [receive, signOut, submit]);
 
   return { ...session.state, state: session.state, user: session.user, role: session.user?.role, ready, online, error, ...actions };
 }

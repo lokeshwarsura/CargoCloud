@@ -16,12 +16,12 @@ export function Track({ token }: { token: string }) {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    let done = false;
+    let done = false, timer = 0;
     const load = () => api(`/api/track/${encodeURIComponent(token)}`)
-      .then(data => { if (!done) { setInfo(data); setError(null); } })
+      .then(data => { if (done) return; setInfo(data); setError(null); if (data.status === 'Delivered') clearInterval(timer); })
       .catch((e: Error) => { if (!done) setError(e.message); });
+    timer = window.setInterval(() => { if (!document.hidden) load(); }, 4000);
     load();
-    const timer = setInterval(() => { if (!document.hidden) load(); }, 4000);
     return () => { done = true; clearInterval(timer); };
   }, [token]);
 

@@ -7,7 +7,8 @@ import { day } from '../domain/day';
 import { etaMinutes, stageOf, travelledKm } from '../domain/fleet';
 import { driveMinutes, fuelUse } from '../domain/trips';
 import { askFuel } from '../domain/estimate';
-import { pointAt, routeBetween } from '../domain/geo';
+import { pointAt } from '../domain/geo';
+import { routeBetween } from '../data/roads';
 import { formatDuration } from '../domain/routing';
 import { api, serverNow, useFleet } from '../store';
 import { Drawer, Fact, FormModal, Progress, Tag, kg, niceDate, rupees, useNow } from './kit';
@@ -28,6 +29,20 @@ function Proof({ delivery }: { delivery: Delivery }) {
       {result.image ? <img src={result.image} alt="Signature or photo taken at delivery" className="card w-full" /> : <p className="text-sm text-soft">{result.error ?? 'Loading…'}</p>}
     </section>
   );
+}
+
+const NO_ROAD: [number, number][] = [];
+/** The road of a delivery. A finished one arrives without it, so it is fetched when opened. */
+function useRoad(d?: Delivery) {
+  const [road, setRoad] = useState<{ id: string; path: [number, number][] } | null>(null);
+  const missing = d && !d.path.length ? d.id : null;
+  useEffect(() => {
+    if (!missing) return;
+    let gone = false;
+    api(`/api/path/${missing}`).then(r => { if (!gone) setRoad({ id: missing, path: r.path }); }).catch(() => { /* the rest of the panel still works */ });
+    return () => { gone = true; };
+  }, [missing]);
+  return missing ? (road?.id === missing ? road.path : NO_ROAD) : d?.path ?? NO_ROAD;
 }
 
 function Assign({ delivery }: { delivery: Delivery }) {
@@ -78,6 +93,7 @@ export function DeliveryPanel({ id }: { id: string }) {
   const { show, ask, toast, run } = useShell();
   const now = useNow();
   const d = deliveries.find(x => x.id === id);
+  const road = useRoad(d);
   const close = () => show(null);
   if (!d) return <Drawer title={id} onClose={close}><p>This delivery no longer exists.</p></Drawer>;
 
@@ -105,7 +121,7 @@ export function DeliveryPanel({ id }: { id: string }) {
           <Progress done={done} total={d.km} stopped={stopped} />
         </div>
       )}
-      <RouteMap path={d.path} truck={moving ? d.gps ?? pointAt(d.path, d.km, done) : null} className="h-56 w-full rounded-2xl" />
+      <RouteMap path={road} truck={moving ? d.gps ?? pointAt(d.path, d.km, done) : null} className="h-56 w-full rounded-2xl" />
       {d.status === 'Pending' && <Assign delivery={d} />}
       <ol className="grid grid-cols-4 gap-2">
         {STEPS.map((step, i) => (

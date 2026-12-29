@@ -33,7 +33,7 @@ export function FleetMap({ selected, only, onSelect, className = '' }: Props) {
       const runs = fleet.deliveries.filter(d => (d.status === 'In Transit' || d.status === 'Assigned') && (!only || d.assignedVehicleId === only));
       const isSelected = (vehicleId: string, deliveryId?: string) => vehicleId === selected || (!!deliveryId && deliveryId === selected);
 
-      const signature = JSON.stringify([runs.map(d => [d.id, isSelected(d.assignedVehicleId!, d.id)])]);
+      const signature = runs.map(d => `${d.id}${isSelected(d.assignedVehicleId!, d.id) ? '*' : ''}`).join();
       if (signature !== drawn) {
         drawn = signature;
         lines.clearLayers();
@@ -57,7 +57,7 @@ export function FleetMap({ selected, only, onSelect, className = '' }: Props) {
           marker.on('click', () => latest.current.onSelect?.(v.id));
           markers.set(v.id, marker);
         }
-        marker.setLatLng([at.lat, at.lng]);
+        if (!marker.getLatLng().equals([at.lat, at.lng], 1e-7)) marker.setLatLng([at.lat, at.lng]);
         if (marker.options.title !== look) {
           marker.options.title = look;
           const tone = !run ? 'parked' : run.departedAt === null ? 'halted' : run.gps ? 'live' : '';

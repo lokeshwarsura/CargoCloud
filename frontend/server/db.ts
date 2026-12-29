@@ -60,28 +60,33 @@ export function openDatabase(client: Client, password: string) {
     return result;
   }
 
+  /** Rows as saved, with JSON columns read back into objects. */
+  const parse = (t: Table, rows: Row[]) => {
+    const kinds = TABLES[t] as Record<string, string>;
+    return rows.map(row => Object.fromEntries(Object.entries(row).map(([c, v]) => [c, kinds[c] === 'j' && v ? JSON.parse(v as string) : v])));
+  };
+  // Finished deliveries stay for ever, so their road is only read when someone opens one.
+  const columns = (t: Table) => (t === 'deliveries' ? Object.keys(TABLES[t]).map(c => (c === 'path' ? `CASE WHEN status = 'Delivered' THEN '[]' ELSE "path" END AS "path"` : q(c))).join(',') : '*');
+
   async function load(from: Source = client): Promise<Snapshot> {
     const results = await readAll(from, [
       "SELECT key, value FROM settings",
-      ...names.map(t => `SELECT * FROM ${q(t)} ORDER BY ${t === 'notifications' ? 'timestamp DESC, rowid DESC' : 'rowid'}`),
+      ...names.map(t => `SELECT ${columns(t)} FROM ${q(t)} ORDER BY ${t === 'notifications' ? 'timestamp DESC, rowid DESC' : 'rowid'}`),
     ]);
     const settings = Object.fromEntries(rowsOf(results[0]).map(r => [r.key, r.value]));
     const state: Record<string, unknown> = { pace: Number(settings.pace ?? 10) };
-    names.forEach((t, i) => {
-      const kinds = TABLES[t] as Record<string, string>;
-      state[t] = rowsOf(results[i + 1]).map(row => Object.fromEntries(Object.entries(row).map(([c, v]) => [c, kinds[c] === 'j' && v ? JSON.parse(v as string) : v])));
-    });
+    names.forEach((t, i) => { state[t] = parse(t, rowsOf(results[i + 1])); });
     return { state: state as unknown as FleetState, version: Number(settings.version ?? 0) };
   }
 
-  /** Writes only the rows that differ between two states. */
+  /** Writes only the rows that differ between two states. A delivery's road never changes, so it is only written once. */
   async function save(tx: Transaction, before: Partial<FleetState>, after: FleetState) {
     const writes: InStatement[] = [];
     for (const t of names) {
       if (before[t] === after[t]) continue;
       const kinds = TABLES[t] as Record<string, string>, cols = Object.keys(kinds);
       const sql = `INSERT INTO ${q(t)} (${cols.map(q).join(',')}) VALUES (${cols.map(() => '?').join(',')})
-        ON CONFLICT(id) DO UPDATE SET ${cols.filter(c => c !== 'id').map(c => `${q(c)}=excluded.${q(c)}`).join(',')}`;
+        ON CONFLICT(id) DO UPDATE SET ${cols.filter(c => c !== 'id' && c !== 'path').map(c => `${q(c)}=excluded.${q(c)}`).join(',')}`;
       const old = new Map<string, object>((before[t] ?? []).map(r => [r.id, r]));
       for (const row of after[t]) {
         if (old.get(row.id) !== row) {
@@ -137,6 +142,7 @@ export function openDatabase(client: Client, password: string) {
         return Object.entries(TABLES[t]).filter(([c]) => !have.has(c)).map(([c, kind]) => `ALTER TABLE ${q(t)} ADD COLUMN ${q(c)} ${kind === 'n' ? 'REAL' : 'TEXT'}`);
       });
       if (missing.length) await tx.batch(missing);
+      await tx.execute('CREATE INDEX IF NOT EXISTS deliveries_by_token ON deliveries (trackToken)');
       if (await empty(tx)) await fill(tx);
     });
   }
@@ -186,6 +192,16 @@ export function openDatabase(client: Client, password: string) {
     endSession: (token: string) => transaction(async tx => { await tx.execute({ sql: 'DELETE FROM sessions WHERE token = ?', args: [token] }); }),
     saveProof: async (tx: Transaction, id: string, image: string) => { await tx.execute({ sql: 'INSERT OR REPLACE INTO proofs VALUES (?,?,?)', args: [id, image, new Date().toISOString()] }); },
     proof: async (id: string) => (await one('SELECT image FROM proofs WHERE deliveryId = ?', id))?.image as string | undefined,
+    path: async (id: string) => JSON.parse(((await one('SELECT path FROM deliveries WHERE id = ?', id))?.path as string | undefined) ?? '[]') as [number, number][],
+    /** Just the delivery a tracking link is for, and its truck: customers' pages ask for this every few seconds. */
+    async tracked(token: string): Promise<FleetState> {
+      const [pace, deliveries, vehicles] = (await readAll(client, [
+        "SELECT value FROM settings WHERE key = 'pace'",
+        { sql: 'SELECT * FROM deliveries WHERE trackToken = ?', args: [token] },
+        { sql: 'SELECT * FROM vehicles WHERE id IN (SELECT assignedVehicleId FROM deliveries WHERE trackToken = ?)', args: [token] },
+      ])).map(rowsOf);
+      return { pace: Number(pace[0]?.value ?? 10), deliveries: parse('deliveries', deliveries), vehicles: parse('vehicles', vehicles), drivers: [], fuelRecords: [], serviceRecords: [], notifications: [] } as unknown as FleetState;
+    },
     close: () => client.close(),
   };
 }

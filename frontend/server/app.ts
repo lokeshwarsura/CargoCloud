@@ -101,8 +101,8 @@ export function createApp({ client, password, ai }: { client: Client; password: 
   }
 
   async function tracking(token: string) {
-    const state = upToDate((await db.load()).state);
-    const d = state.deliveries.find(x => x.trackToken === token);
+    const state = upToDate(await db.tracked(token));
+    const d = state.deliveries[0];
     if (!d) throw new Refused(404, 'This tracking link is not valid.');
     const now = Date.now(), moving = d.status === 'In Transit';
     return {
@@ -154,6 +154,11 @@ export function createApp({ client, password, ai }: { client: Client; password: 
       return send(200, {}, { 'Set-Cookie': cookie('', 0) });
     }
     if (route === 'POST /api/action') return send(200, await act(user, await readJson(req)));
+    if (req.method === 'GET' && url.pathname.startsWith('/api/path/')) {
+      const id = url.pathname.slice('/api/path/'.length);
+      if (!visible((await db.load()).state, user).deliveries.some(d => d.id === id)) throw new Refused(404, 'This delivery no longer exists.');
+      return send(200, { path: await db.path(id) });
+    }
     if (req.method === 'GET' && url.pathname.startsWith('/api/proof/')) {
       const id = url.pathname.slice('/api/proof/'.length);
       if (!visible((await db.load()).state, user).deliveries.some(d => d.id === id)) throw new Refused(404, 'No proof for that delivery.');

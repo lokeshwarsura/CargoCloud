@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import type { Delivery } from '../data/types';
 import { etaMinutes, stageOf, travelledKm } from '../domain/fleet';
 import { formatDuration } from '../domain/routing';
@@ -7,11 +8,14 @@ import { useShell } from './shell';
 
 const GRID = 'lg:grid-cols-[6.5rem_minmax(0,1.6fr)_minmax(0,1.1fr)_minmax(0,1fr)_8.5rem_8.5rem]';
 
+const PAGE = 50;
+
 /** Deliveries as rows; a row opens its details and its button does the next step. */
 export function DeliveryList({ items, empty }: { items: Delivery[]; empty: string }) {
   const { state, vehicles, drivers } = useFleet();
   const { show, run } = useShell();
   const now = useNow();
+  const [limit, setLimit] = useState(PAGE); // the list redraws every second, so it must not grow without end
   if (!items.length) return <p className="card p-8 text-center text-soft">{empty}</p>;
   return (
     <div className="card overflow-hidden">
@@ -19,7 +23,7 @@ export function DeliveryList({ items, empty }: { items: Delivery[]; empty: strin
         <span>Delivery</span><span>Route</span><span>Truck and driver</span><span>Arrival</span><span>Status</span><span />
       </div>
       <ul className="divide-y divide-line">
-        {items.map(d => {
+        {items.slice(0, limit).map(d => {
           const vehicle = vehicles.find(v => v.id === d.assignedVehicleId);
           const stage = stageOf(state, d, now), stopped = stage === 'Stopped';
           const open = () => show({ kind: 'delivery', id: d.id });
@@ -44,6 +48,7 @@ export function DeliveryList({ items, empty }: { items: Delivery[]; empty: strin
           );
         })}
       </ul>
+      {items.length > limit && <button className="w-full border-t border-line py-4 font-semibold text-accent hover:bg-mist" onClick={() => setLimit(limit + PAGE)}>Show more ({items.length - limit} left)</button>}
     </div>
   );
 }

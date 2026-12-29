@@ -194,3 +194,18 @@ describe('several copies of the server on one database', () => {
     other.close();
   });
 });
+
+it('keeps the road of a finished delivery out of every refresh, but still shows it when asked', async () => {
+  const cookie = await manager();
+  const road = (s: { deliveries: { id: string; path: unknown[] }[] }, id: string) => s.deliveries.find(d => d.id === id)!.path;
+  const before = (await call('/api/state', undefined, cookie)).body.state;
+  const { trackToken, path } = before.deliveries.find((d: { id: string }) => d.id === 'DEL-302');
+  expect(path.length).toBeGreaterThan(2);
+  await call('/api/action', { type: 'deliver', deliveryId: 'DEL-302' }, cookie);
+  await call('/api/action', { type: 'setPace', pace: 10 }, cookie);
+  expect(road((await call('/api/state', undefined, cookie)).body.state, 'DEL-302')).toEqual([]);
+  expect((await call('/api/path/DEL-302', undefined, cookie)).body.path).toEqual(path);
+  expect((await call(`/api/track/${trackToken}`)).body).toMatchObject({ status: 'Delivered', path });
+  expect((await call('/api/path/DEL-302', undefined, await driver())).status).toBe(404);
+  expect((await call('/api/path/DEL-302')).status).toBe(401);
+});

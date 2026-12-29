@@ -1,12 +1,13 @@
 import { Suspense, lazy, useEffect, useRef, useState, type FormEvent } from 'react';
 import { Bell, ChevronDown, House, IndianRupee, LogOut, Map as MapIcon, Package, Plus, RotateCcw, Route, Search, Truck, WifiOff } from 'lucide-react';
 import { useFleet } from './store';
-import { DeliveryPanel, NewDelivery } from './ui/DeliveryPanel';
 import { Modal } from './ui/kit';
 import { PAGES, ShellProvider, useShell, type PageName } from './ui/shell';
-import { VehiclePanel } from './ui/VehiclePanel';
 
 const Driver = lazy(() => import('./views/Driver').then(m => ({ default: m.Driver })));
+const DeliveryPanel = lazy(() => import('./ui/DeliveryPanel').then(m => ({ default: m.DeliveryPanel })));
+const NewDelivery = lazy(() => import('./ui/DeliveryPanel').then(m => ({ default: m.NewDelivery })));
+const VehiclePanel = lazy(() => import('./ui/VehiclePanel').then(m => ({ default: m.VehiclePanel })));
 const Track = lazy(() => import('./views/Track').then(m => ({ default: m.Track })));
 const VIEWS = {
   overview: { name: 'Overview', icon: House, view: lazy(() => import('./views/Overview').then(m => ({ default: m.Overview }))) },
@@ -126,9 +127,11 @@ function Office() {
           {PAGES.map((p: PageName) => { const Icon = VIEWS[p].icon; return <button key={p} onClick={() => go(p)} aria-current={page === p ? 'page' : undefined} className={`flex flex-col items-center gap-1 py-2.5 text-xs font-semibold ${page === p ? 'text-ink' : 'text-soft'}`}><Icon size={21} strokeWidth={page === p ? 2.6 : 1.8} />{VIEWS[p].name}</button>; })}
         </nav>
       )}
+      <Suspense fallback={null}>
       {panel?.kind === 'delivery' && <DeliveryPanel key={panel.id} id={panel.id} />}
       {panel?.kind === 'vehicle' && <VehiclePanel key={panel.id} id={panel.id} />}
       {panel?.kind === 'new-delivery' && <NewDelivery />}
+      </Suspense>
       {alerts && (
         <Modal title="Activity" onClose={closeAlerts}>
           <ul className="divide-y divide-line">

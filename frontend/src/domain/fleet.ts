@@ -252,7 +252,7 @@ export function reduce(s: FleetState, a: Action, meta: Meta): FleetState {
       if (d?.status !== 'In Transit' || d.departedAt !== null) return s;
       return {
         ...s,
-        deliveries: patch(s.deliveries, d.id, { departedAt: now, log: d.log && { ...d.log, stoppedAt: null, stoppedMs: d.log.stoppedMs + (d.log.stoppedAt === null ? 0 : now - d.log.stoppedAt) } }),
+        deliveries: patch(s.deliveries, d.id, { departedAt: now, log: d.log && { ...d.log, stoppedAt: null, stoppedMs: d.log.stoppedMs + (d.log.stoppedAt === null || d.log.arrivedAt !== null ? 0 : now - d.log.stoppedAt) } }),
         vehicles: patch(s.vehicles, d.assignedVehicleId, { status: 'Active' }),
       };
     }

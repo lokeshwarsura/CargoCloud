@@ -1,25 +1,25 @@
-import data from '../data/routes.json';
-
 export type LatLng = [number, number];
-export interface Road { km: number; path: LatLng[] }
-const ROUTES = data as unknown as Record<string, Road>;
-
-export function routeBetween(from: string, to: string): Road {
-  const there = ROUTES[`${from}-${to}`];
-  if (there) return there;
-  const back = ROUTES[`${to}-${from}`];
-  return back ? { km: back.km, path: [...back.path].reverse() } : { km: 0, path: [] };
-}
 
 export const distance = (a: LatLng, b: LatLng) => {
   const rad = Math.PI / 180;
   return Math.hypot((b[1] - a[1]) * rad * Math.cos(((a[0] + b[0]) / 2) * rad), (b[0] - a[0]) * rad) * 6371;
 };
 
+const measured = new WeakMap<LatLng[], { legs: number[]; length: number }>();
+/** Leg lengths of a path, worked out once: the maps ask on every frame. */
+function measure(path: LatLng[]) {
+  let known = measured.get(path);
+  if (!known) {
+    const legs = path.slice(1).map((p, i) => distance(path[i], p));
+    measured.set(path, known = { legs, length: legs.reduce((a, b) => a + b, 0) });
+  }
+  return known;
+}
+
 /** Where you are after driving `km` of a path whose road length is `totalKm`. */
 export function pointAt(path: LatLng[], totalKm: number, km: number) {
-  const legs = path.slice(1).map((p, i) => distance(path[i], p));
-  let left = legs.reduce((a, b) => a + b, 0) * Math.max(0, Math.min(1, km / totalKm));
+  const { legs, length } = measure(path);
+  let left = length * Math.max(0, Math.min(1, km / totalKm));
   let i = 0;
   while (i < legs.length - 1 && left > legs[i]) left -= legs[i++];
   const [a, b = a] = [path[i], path[i + 1]];
@@ -29,8 +29,7 @@ export function pointAt(path: LatLng[], totalKm: number, km: number) {
 
 /** How far along the route the closest point to `at` is, in road km. */
 export function kmAlong(path: LatLng[], totalKm: number, at: { lat: number; lng: number }) {
-  const legs = path.slice(1).map((p, i) => distance(path[i], p));
-  const length = legs.reduce((a, b) => a + b, 0);
+  const { legs, length } = measure(path);
   if (!length) return 0;
   let done = 0, best = Infinity, along = 0;
   legs.forEach((leg, i) => {

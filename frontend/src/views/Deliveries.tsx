@@ -16,7 +16,7 @@ export function Deliveries() {
   const q = text.trim().toLowerCase();
   const items = deliveries
     .filter(d => (stage === 'All' || d.status === stage) && [d.id, d.from.name, d.to.name].join(' ').toLowerCase().includes(q))
-    .sort((a, b) => (sort === 'priority' ? RANK[a.priority] - RANK[b.priority] : sort === 'newest' ? b.id.localeCompare(a.id, 'en', { numeric: true }) : a.deliveryDate.localeCompare(b.deliveryDate)));
+    .sort((a, b) => (sort === 'priority' ? RANK[a.priority] - RANK[b.priority] : sort === 'newest' ? b.id.localeCompare(a.id, 'en', { numeric: true }) : Number(a.status === 'Delivered') - Number(b.status === 'Delivered') || a.deliveryDate.localeCompare(b.deliveryDate))); // finished ones are no longer due
   return (
     <Page title="Deliveries" action={<button className="btn-quiet" onClick={() => downloadCsv('deliveries', items.map(d => ({ id: d.id, from: d.from.name, to: d.to.name, km: d.km, kg: d.packageWeight, priority: d.priority, due: d.deliveryDate, status: label(d.status), receivedBy: d.receivedBy ?? '' })))}><Download size={17} /> Export</button>}>
       <div className="space-y-4">

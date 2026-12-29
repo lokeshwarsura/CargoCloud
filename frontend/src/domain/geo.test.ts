@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { pointAt, routeBetween } from './geo';
+import { routeBetween } from '../data/roads';
+import { pointAt } from './geo';
 
 describe('routes', () => {
   it('follows roads, so a route has many points and is longer than a straight line', () => {

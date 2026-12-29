@@ -79,3 +79,17 @@ describe('fuelUse', () => {
     expect(check(s, { type: 'addFuel', data: { vehicleId: 'V-101', date: '2026-12-09', odometerReading: 49_000, fuelQuantity: 100, costPerUnit: 95, totalCost: 9500, fullTank: 1 } }, T0)).toMatch(/odometer/i);
   });
 });
+
+it('does not take a breakdown after arriving off the driving time', () => {
+  let s = gps(start(), find(start()).from, T0 + MIN);
+  s = gps(s, find(s).to, T0 + 50 * MIN);
+  s = run(s, { type: 'incident', deliveryId: 'DEL-304', text: 'Flat tyre', driverName: 'V' }, T0 + 52 * MIN);
+  s = run(s, { type: 'resume', deliveryId: 'DEL-304' }, T0 + 72 * MIN);
+  expect(driveMinutes(find(deliver(s, T0 + 73 * MIN)))).toBe(50);
+});
+
+it('leaves out readings the AI service would refuse, so one typing mistake cannot stop every prediction', () => {
+  const fill = (odometerReading: number, date: string, fuelQuantity: number): Action => ({ type: 'addFuel', data: { vehicleId: 'V-105', date, fuelQuantity, costPerUnit: 96, totalCost: 1, odometerReading, fullTank: 1 } });
+  const s = run(run(seed(T0), fill(1000, '2026-12-20', 50), T0), fill(31000, '2026-12-21', 900), T0);
+  expect(fuelUse(s)).toEqual([]);
+});

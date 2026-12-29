@@ -13,12 +13,13 @@ export function clock(at: number) {
   return { hour: india.getUTCHours(), weekday: (india.getUTCDay() + 6) % 7 };
 }
 
+// The upper limits here and in fuelUse are the AI service's own: one entry past them would make it refuse the whole history.
 /** Measured minutes from leaving to arriving, without breakdowns. Null unless the driver's phone was at both ends. */
 export function driveMinutes({ log, km }: Delivery) {
   if (!log?.atPickup || log.arrivedAt === null) return null;
   const minutes = Math.round((log.arrivedAt - log.startedAt - log.stoppedMs) / 60_000);
   const speed = km / (minutes / 60);
-  return minutes >= 2 && speed > 3 && speed < 110 ? minutes : null;
+  return minutes >= 2 && minutes <= 20_000 && km <= 10_000 && speed > 3 && speed < 110 ? minutes : null;
 }
 
 /** The newest real trips. Simulated ones are left out: they would only teach the AI our own simulator. */
@@ -40,7 +41,7 @@ export const fuelUse = (s: FleetState): FuelUse[] => s.vehicles.flatMap(v => {
     const used = log.slice(log.indexOf(start) + 1, log.indexOf(end) + 1)
       .filter(r => r.odometerReading >= start.odometerReading && r.odometerReading <= end.odometerReading).reduce((sum, r) => sum + r.fuelQuantity, 0);
     const km = end.odometerReading - start.odometerReading, perKm = used / km;
-    if (km < 20 || perKm < 0.02 || perKm > 1.5) return []; // a missed or mistyped entry
+    if (km < 20 || km > 20_000 || used > 20_000 || perKm < 0.02 || perKm > 1.5) return []; // a missed or mistyped entry
     const loads = s.deliveries.filter(d => d.assignedVehicleId === v.id && d.deliveredAt && d.deliveredAt.slice(0, 10) >= start.date && d.deliveredAt.slice(0, 10) <= end.date).map(d => d.packageWeight);
     // Without deliveries to go by, assume the truck was half full.
     return [{ vehicle_id: v.id, vehicle_type: v.type, distance_km: km, used, load_kg: loads.length ? loads.reduce((a, b) => a + b, 0) / loads.length : v.capacity * 500 }];

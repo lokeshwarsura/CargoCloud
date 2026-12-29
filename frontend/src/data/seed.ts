@@ -1,5 +1,5 @@
 import type { FleetState } from '../domain/fleet';
-import { routeBetween } from '../domain/geo';
+import { routeBetween } from './roads';
 import type { Delivery } from './types';
 import { place } from './places';
 

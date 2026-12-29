@@ -20,7 +20,7 @@ export async function fetchRoute(points: Point[], request: typeof fetch = fetch,
   const ask = async (service: string, stops: Point[], query: string) => {
     const via = stops.map(p => `${p.lng},${p.lat}`).join(';');
     try {
-      const res = await request(`${ROUTER}/${service}/v1/driving/${via}${query}`, { signal: signal ?? AbortSignal.timeout(10_000) });
+      const res = await request(`${ROUTER}/${service}/v1/driving/${via}${query}`, { signal: AbortSignal.any([AbortSignal.timeout(10_000), ...(signal ? [signal] : [])]) });
       return await res.json();
     } catch {
       throw new Error('Could not reach the routing service. Check your connection and try again.');
@@ -53,8 +53,8 @@ export async function fetchRoute(points: Point[], request: typeof fetch = fetch,
 }
 
 export async function searchPlaces(query: string, request: typeof fetch = fetch): Promise<Pin[]> {
-  const res = await request(`${SEARCH}?format=json&limit=5&countrycodes=in&q=${encodeURIComponent(query)}`);
-  if (!res.ok) throw new Error('Search is not available right now. Click the map instead.');
+  const res = await request(`${SEARCH}?format=json&limit=5&countrycodes=in&q=${encodeURIComponent(query)}`, { signal: AbortSignal.timeout(10_000) }).catch(() => null);
+  if (!res?.ok) throw new Error('Search is not available right now. Click the map instead.');
   const found: { display_name: string; lat: string; lon: string }[] = await res.json();
   return found.map(f => ({ name: f.display_name.split(', ').slice(0, 3).join(', '), lat: Number(f.lat), lng: Number(f.lon) }));
 }
