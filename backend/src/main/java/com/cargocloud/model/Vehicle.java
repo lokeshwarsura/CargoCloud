@@ -29,7 +29,7 @@ public class Vehicle {
     private String type;
 
     @NotNull
-    @Column(name = "capacity", precision = 5, scale = 2)
+    @Column(name = "capacity")
     private Double capacity;
 
     @NotBlank
@@ -49,11 +49,11 @@ public class Vehicle {
     private String pollutionCertificateExpiry;
 
     @NotNull
-    @Column(name = "current_lat", precision = 9, scale = 6)
+    @Column(name = "current_lat")
     private Double currentLat;
 
     @NotNull
-    @Column(name = "current_lng", precision = 9, scale = 6)
+    @Column(name = "current_lng")
     private Double currentLng;
 
     @NotBlank
@@ -61,6 +61,6 @@ public class Vehicle {
     private String currentAddress;
 
     @NotNull
-    @Column(name = "mileage", precision = 5, scale = 2)
+    @Column(name = "mileage")
     private Double mileage;
 }

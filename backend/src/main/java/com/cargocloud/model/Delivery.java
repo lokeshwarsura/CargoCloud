@@ -29,7 +29,7 @@ public class Delivery {
     private String destination;
 
     @NotNull
-    @Column(name = "package_weight", precision = 8, scale = 2)
+    @Column(name = "package_weight")
     private Double packageWeight;
 
     @NotBlank
@@ -51,7 +51,7 @@ public class Delivery {
     private String status; // Pending, Assigned, In Transit, Delivered, Cancelled
 
     @NotNull
-    @Column(name = "distance_km", precision = 6, scale = 2)
+    @Column(name = "distance_km")
     private Double distanceKm;
 
     @Column(name = "current_route_index")

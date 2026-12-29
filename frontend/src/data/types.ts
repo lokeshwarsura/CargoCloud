@@ -1,0 +1,27 @@
+export type VehicleType = 'Heavy Truck' | 'Medium Truck' | 'Light Cargo Van' | 'Electric Delivery Van';
+export interface Point { lat: number; lng: number }
+export interface Pin extends Point { name: string }
+export interface Vehicle {
+  id: string; registrationNumber: string; type: VehicleType; capacity: number; // tonnes
+  fuelType: 'Diesel' | 'Petrol' | 'CNG' | 'Electric';
+  status: 'Available' | 'Active' | 'Maintenance' | 'Out of Service';
+  insuranceExpiry: string; pollutionCertificateExpiry: string; location: Pin; mileage: number;
+}
+export interface Driver {
+  id: string; name: string; phone: string; email: string; licenseNumber: string; licenseExpiry: string;
+  assignedVehicleId: string | null; performanceScore: number; status: 'Active' | 'Idle' | 'On Leave';
+}
+export interface Delivery {
+  id: string; from: Pin; to: Pin; path: [number, number][]; km: number; packageWeight: number; // kg
+  priority: 'Low' | 'Medium' | 'High' | 'Critical'; deliveryDate: string;
+  status: 'Pending' | 'Assigned' | 'In Transit' | 'Delivered';
+  assignedDriverId: string | null; assignedVehicleId: string | null;
+  travelledKm: number; departedAt: number | null; // departedAt is null while stopped
+  gps: (Point & { at: number }) | null; // set while the driver's phone is sharing its location
+  trackToken: string; receivedBy: string | null; deliveredAt: string | null;
+}
+export interface FuelRecord { id: string; vehicleId: string; date: string; fuelQuantity: number; costPerUnit: number; totalCost: number; odometerReading: number }
+export interface ServiceRecord { id: string; vehicleId: string; serviceDate: string; serviceType: string; cost: number; status: 'Scheduled' | 'Completed'; description: string }
+export interface Notification { id: string; message: string; timestamp: string; status: 'Read' | 'Unread'; type: 'delivery' | 'service' | 'alert' }
+export type Role = 'ADMIN' | 'FLEET_MANAGER' | 'DRIVER';
+export interface User { id: string; email: string; name: string; role: Role; driverId: string | null }

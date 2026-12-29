@@ -1,229 +1,148 @@
-import React, { useState, useEffect } from 'react';
-import { useMockData } from './context/MockDataContext';
-import { Sidebar } from './components/Sidebar';
-import { Header } from './components/Header';
-import { Dashboard } from './views/Dashboard';
-import { Map } from './components/Map';
-import { VehiclesView } from './views/VehiclesView';
-import { DriversView } from './views/DriversView';
-import { DeliveriesView } from './views/DeliveriesView';
-import { FuelView } from './views/FuelView';
-import { MaintenanceView } from './views/MaintenanceView';
-import { ReportsView } from './views/ReportsView';
-import { DriverPortal } from './views/DriverPortal';
-import { AIChatAssistant } from './views/AIChatAssistant';
-import { Brain, Lock, Mail, KeyRound, ShieldAlert } from 'lucide-react';
+import { Suspense, lazy, useState, type FormEvent } from 'react';
+import { Bell, ChevronDown, House, IndianRupee, LogOut, Map as MapIcon, Package, Plus, RotateCcw, Route, Search, Truck, WifiOff } from 'lucide-react';
+import { useFleet } from './store';
+import { DeliveryPanel, NewDelivery } from './ui/DeliveryPanel';
+import { Modal } from './ui/kit';
+import { PAGES, ShellProvider, useShell, type PageName } from './ui/shell';
+import { VehiclePanel } from './ui/VehiclePanel';
 
-export const AppContent: React.FC = () => {
-  const { currentUser, login } = useMockData();
-  const [currentView, setCurrentView] = useState('dashboard');
-  const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
-  const [showAIChatFloat, setShowAIChatFloat] = useState(false);
+const Driver = lazy(() => import('./views/Driver').then(m => ({ default: m.Driver })));
+const Track = lazy(() => import('./views/Track').then(m => ({ default: m.Track })));
+const VIEWS = {
+  overview: { name: 'Overview', icon: House, view: lazy(() => import('./views/Overview').then(m => ({ default: m.Overview }))) },
+  map: { name: 'Map', icon: MapIcon, view: lazy(() => import('./views/Live').then(m => ({ default: m.Live }))) },
+  deliveries: { name: 'Deliveries', icon: Package, view: lazy(() => import('./views/Deliveries').then(m => ({ default: m.Deliveries }))) },
+  planner: { name: 'Planner', icon: Route, view: lazy(() => import('./views/Planner').then(m => ({ default: m.Planner }))) },
+  fleet: { name: 'Fleet', icon: Truck, view: lazy(() => import('./views/Fleet').then(m => ({ default: m.Fleet }))) },
+  costs: { name: 'Costs', icon: IndianRupee, view: lazy(() => import('./views/Records').then(m => ({ default: m.Records }))) },
+};
+const PACES = [[1, 'Real time'], [10, '10× faster'], [60, '60× faster']] as const;
+const Loading = () => <p role="status" className="p-8 text-soft">Loading…</p>;
+const Brand = () => <span className="text-[22px] leading-none font-extrabold tracking-tight">CargoCloud</span>;
 
-  // Login states
-  const [email, setEmail] = useState('manager@cargocloud.com');
-  const [password, setPassword] = useState('••••••••');
-  const [role, setRole] = useState<'ADMIN' | 'FLEET_MANAGER' | 'DRIVER'>('FLEET_MANAGER');
-  const [loginError, setLoginError] = useState('');
-
-  // Synchronize initial views for Driver
-  useEffect(() => {
-    if (currentUser) {
-      if (currentUser.role === 'DRIVER') {
-        setCurrentView('driver-portal');
-      } else {
-        setCurrentView('dashboard');
-      }
-    }
-  }, [currentUser?.role]);
-
-  const handleLoginSubmit = (e: React.FormEvent) => {
+function SignIn() {
+  const { login } = useFleet();
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const submit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    if (!email) {
-      setLoginError('Email address is required');
-      return;
-    }
-    
-    const success = login(email, role);
-    if (!success) {
-      setLoginError('Authentication failed. Check credentials.');
-    }
+    const form = new FormData(e.currentTarget);
+    setBusy(true);
+    setError(await login(String(form.get('email')), String(form.get('password'))));
+    setBusy(false);
   };
+  return (
+    <main className="flex min-h-dvh flex-col">
+      <header className="px-6 py-5 md:px-10"><Brand /></header>
+      <form onSubmit={submit} className="mx-auto my-auto w-full max-w-md space-y-5 px-6 pb-24">
+        <h1 className="text-4xl leading-[1.05] font-bold md:text-5xl">Sign in to your fleet</h1>
+        <p className="text-lg text-soft">Office staff see every truck. Drivers see their own trip.</p>
+        <label className="block pt-2 font-semibold">Email<input name="email" type="email" required autoComplete="username" className="mt-1.5 !py-3.5 !text-base font-normal" /></label>
+        <label className="block font-semibold">Password<input name="password" type="password" required autoComplete="current-password" className="mt-1.5 !py-3.5 !text-base font-normal" /></label>
+        {error && <p role="alert" className="font-semibold text-stop">{error}</p>}
+        <button className="btn w-full !py-4 !text-base" disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}</button>
+      </form>
+    </main>
+  );
+}
 
-  // -------------------------------------------------------------
-  // Render Login Screen if not authenticated
-  // -------------------------------------------------------------
-  if (!currentUser) {
-    return (
-      <div className="min-h-screen bg-slate-950 flex items-center justify-center p-4 select-none relative overflow-hidden font-sans">
-        
-        {/* Decorative Grid BG */}
-        <div className="absolute inset-0 bg-[linear-gradient(to_right,#080b16_1px,transparent_1px),linear-gradient(to_bottom,#080b16_1px,transparent_1px)] bg-[size:4rem_4rem] [mask-image:radial-gradient(ellipse_60%_50%_at_50%_0%,#000_70%,transparent_100%)] opacity-85" />
-        
-        {/* Glow Spheres */}
-        <div className="absolute top-1/4 left-1/4 w-80 h-80 bg-brand-500/10 rounded-full blur-[100px]" />
-        <div className="absolute bottom-1/4 right-1/4 w-80 h-80 bg-purple-500/10 rounded-full blur-[100px]" />
+function SearchBox() {
+  const { deliveries, vehicles, drivers } = useFleet();
+  const { show, go } = useShell();
+  const [text, setText] = useState('');
+  const q = text.trim().toLowerCase();
+  const has = (...parts: string[]) => parts.join(' ').toLowerCase().includes(q);
+  const hits = q ? [
+    ...deliveries.filter(d => has(d.id, d.from.name, d.to.name)).map(d => ({ key: d.id, title: d.id, detail: `${d.from.name} to ${d.to.name}`, open: () => show({ kind: 'delivery', id: d.id }) })),
+    ...vehicles.filter(v => has(v.id, v.registrationNumber, v.registrationNumber.replace(/\s/g, ''), v.type)).map(v => ({ key: v.id, title: v.registrationNumber, detail: v.type, open: () => show({ kind: 'vehicle', id: v.id }) })),
+    ...drivers.filter(d => has(d.name, d.phone)).map(d => {
+      const trip = deliveries.find(x => x.assignedDriverId === d.id && x.status !== 'Delivered');
+      return { key: d.id, title: d.name, detail: trip ? `Driving ${trip.id}` : 'Driver, no trip', open: () => { if (trip) show({ kind: 'delivery', id: trip.id }); else go('fleet', 'drivers'); } };
+    }),
+  ].slice(0, 7) : [];
+  const pick = (hit?: { open: () => void }) => { if (hit) { hit.open(); setText(''); } };
+  return (
+    <form role="search" className="relative hidden w-56 sm:block xl:w-72" onSubmit={e => { e.preventDefault(); pick(hits[0]); }}>
+      <Search size={17} className="pointer-events-none absolute top-1/2 left-3.5 -translate-y-1/2 text-soft" />
+      <input aria-label="Search deliveries, trucks and drivers" placeholder="Search" value={text} onChange={e => setText(e.target.value)} onKeyDown={e => e.key === 'Escape' && setText('')} className="!border-transparent !bg-mist !pl-10" />
+      {q && (
+        <ul className="card absolute top-full right-0 z-10 mt-2 w-80 overflow-hidden py-1 shadow-xl">
+          {hits.map(h => <li key={h.key}><button type="button" className="w-full px-4 py-2.5 text-left hover:bg-mist" onClick={() => pick(h)}><b className="font-semibold">{h.title}</b><span className="block truncate text-sm text-soft">{h.detail}</span></button></li>)}
+          {!hits.length && <li className="px-4 py-3 text-soft">Nothing matches “{text}”.</li>}
+        </ul>
+      )}
+    </form>
+  );
+}
 
-        <div className="w-full max-w-md bg-slate-900/40 backdrop-blur-xl border border-slate-800 rounded-3xl p-8 shadow-2xl relative z-10 animate-scale-up">
-          
-          {/* Logo Header */}
-          <div className="text-center space-y-2 mb-8">
-            <div className="mx-auto w-12 h-12 rounded-2xl bg-brand-600 flex items-center justify-center text-white shadow-xl shadow-brand-600/20">
-              <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-                <path d="M2 10h20M9 22l3-6 3 6M12 2v14"/>
-                <path d="M12 10a4 4 0 0 0-4-4H4a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h4a4 4 0 0 0 4-4Z"/>
-              </svg>
-            </div>
-            <h2 className="text-2xl font-black tracking-tight text-white uppercase font-sans">
-              Cargo<span className="text-brand-400">Cloud</span>
-            </h2>
-            <p className="text-xs text-slate-400">Logistics & Telemetry Platform Login</p>
-          </div>
-
-          {/* Form */}
-          <form onSubmit={handleLoginSubmit} className="space-y-4">
-            
-            {/* Email */}
-            <div className="space-y-1.5">
-              <label className="text-xs font-bold text-slate-400 uppercase tracking-wider">Email Address</label>
-              <div className="relative">
-                <Mail size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-500" />
-                <input
-                  type="email"
-                  required
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  className="w-full bg-slate-950/60 border border-slate-800 rounded-xl pl-11 pr-4 py-2.5 text-sm focus:outline-none focus:ring-1 focus:ring-brand-500 text-white"
-                />
-              </div>
-            </div>
-
-            {/* Password */}
-            <div className="space-y-1.5">
-              <label className="text-xs font-bold text-slate-400 uppercase tracking-wider">Secure Token / Password</label>
-              <div className="relative">
-                <KeyRound size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-500" />
-                <input
-                  type="password"
-                  required
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  className="w-full bg-slate-950/60 border border-slate-800 rounded-xl pl-11 pr-4 py-2.5 text-sm focus:outline-none focus:ring-1 focus:ring-brand-500 text-white"
-                />
-              </div>
-            </div>
-
-            {/* Portal Role */}
-            <div className="space-y-1.5">
-              <label className="text-xs font-bold text-slate-400 uppercase tracking-wider">Portal Role Access</label>
-              <select
-                value={role}
-                onChange={(e) => setRole(e.target.value as any)}
-                className="w-full bg-slate-950/60 border border-slate-800 text-slate-200 text-sm rounded-xl py-2.5 px-3.5 focus:outline-none cursor-pointer"
-              >
-                <option value="ADMIN">Administrator (Full Access)</option>
-                <option value="FLEET_MANAGER">Fleet Manager (Operations)</option>
-                <option value="DRIVER">Delivery Operator (Driver Portal)</option>
-              </select>
-            </div>
-
-            {loginError && (
-              <div className="p-2.5 bg-rose-500/10 border border-rose-500/20 text-rose-400 text-xs font-semibold rounded-xl flex items-center gap-2">
-                <ShieldAlert size={14} />
-                <span>{loginError}</span>
-              </div>
-            )}
-
-            <button
-              type="submit"
-              className="w-full bg-brand-600 hover:bg-brand-700 text-white text-xs font-bold py-3.5 rounded-xl transition-all shadow-lg shadow-brand-600/15 flex items-center justify-center gap-1.5 cursor-pointer"
-            >
-              <Lock size={14} />
-              <span>Verify & Sign In</span>
-            </button>
-          </form>
-          
-          <div className="mt-6 border-t border-slate-800/60 pt-4 text-center">
-            <span className="text-[10px] text-slate-500">Secure AES-256 JWT Encryption active</span>
-          </div>
-
-        </div>
-      </div>
-    );
-  }
-
-  // -------------------------------------------------------------
-  // Render Authenticated Main Shell Layout
-  // -------------------------------------------------------------
-  const renderView = () => {
-    switch (currentView) {
-      case 'dashboard': return <Dashboard />;
-      case 'map-tracking': return <Map />;
-      case 'vehicles': return <VehiclesView />;
-      case 'drivers': return <DriversView />;
-      case 'deliveries': return <DeliveriesView />;
-      case 'fuel': return <FuelView />;
-      case 'maintenance': return <MaintenanceView />;
-      case 'reports': return <ReportsView />;
-      case 'driver-portal': return <DriverPortal />;
-      default: return <Dashboard />;
-    }
-  };
+function Office() {
+  const { user, role, pace, send, notifications, logout, reset, online } = useFleet();
+  const { page, go, panel, show, ask } = useShell();
+  const [alerts, setAlerts] = useState(false);
+  const isDriver = role === 'DRIVER';
+  const unread = notifications.filter(n => n.status === 'Unread').length;
+  const View = isDriver ? Driver : VIEWS[page].view;
+  const closeAlerts = () => { if (unread) send({ type: 'readNotifications' }); setAlerts(false); };
 
   return (
-    <div className="flex h-screen overflow-hidden bg-background">
-      {/* Sidebar navigation */}
-      <Sidebar
-        currentView={currentView}
-        setCurrentView={setCurrentView}
-        mobileOpen={mobileSidebarOpen}
-        setMobileOpen={setMobileSidebarOpen}
-      />
-
-      {/* Main content frame */}
-      <div className="flex-1 flex flex-col min-w-0 relative pt-14 md:pt-0">
-        <Header currentView={currentView} />
-        
-        {/* View body */}
-        <main className="flex-1 overflow-y-auto p-4 md:p-6 bg-slate-50 dark:bg-[#02040a] transition-colors">
-          {renderView()}
-        </main>
-      </div>
-
-      {/* Floating AI Chat Assistant Drawer */}
-      <div className="fixed bottom-4 right-4 z-40 select-none">
-        {showAIChatFloat ? (
-          <div className="w-[320px] sm:w-[380px] shadow-2xl relative animate-scale-up mb-2 border border-border/80 rounded-2xl overflow-hidden">
-            {/* Close trigger overlay */}
-            <div className="absolute top-4 right-4 z-50">
-              <button 
-                onClick={() => setShowAIChatFloat(false)}
-                className="text-muted-foreground hover:text-foreground text-xs font-bold p-1 bg-muted/40 hover:bg-muted rounded-full w-5 h-5 flex items-center justify-center"
-              >
-                ✕
-              </button>
-            </div>
-            <AIChatAssistant />
-          </div>
-        ) : (
-          <button
-            onClick={() => setShowAIChatFloat(true)}
-            title="Open AI Fleet Assistant"
-            className="w-12 h-12 bg-brand-600 hover:bg-brand-700 text-white rounded-full flex items-center justify-center shadow-2xl shadow-brand-500/25 transition-all transform hover:scale-110 cursor-pointer"
-          >
-            <Brain size={22} className="animate-pulse-slow" />
-          </button>
+    <div className="flex h-dvh flex-col">
+      <header className="relative z-[1000] flex h-[72px] flex-none items-center gap-2 border-b border-line bg-white px-4 md:px-8">
+        <Brand />
+        {!isDriver && (
+          <nav aria-label="Pages" className="ml-8 hidden gap-1 lg:flex">
+            {PAGES.map(p => <button key={p} onClick={() => go(p)} aria-current={page === p ? 'page' : undefined} className={`rounded-xl px-3.5 py-2 text-[15px] font-semibold ${page === p ? 'bg-ink text-white' : 'text-soft hover:bg-mist hover:text-ink'}`}>{VIEWS[p].name}</button>)}
+          </nav>
         )}
-      </div>
-
+        <div className="ml-auto flex items-center gap-1.5">
+          {!online && <span role="status" className="flex items-center gap-1.5 text-sm font-semibold text-warn"><WifiOff size={16} /> Reconnecting</span>}
+          {!isDriver && <>
+            <SearchBox />
+            <button className="btn !px-3 xl:!px-4" onClick={() => show({ kind: 'new-delivery' })} aria-label="New delivery"><Plus size={18} /><span className="hidden xl:inline">New delivery</span></button>
+            <button className="btn-icon relative" aria-label={`Activity, ${unread} unread`} onClick={() => setAlerts(true)}><Bell size={20} />{unread > 0 && <span className="absolute top-1 right-1 min-w-4.5 rounded-full bg-stop px-1 text-xs leading-[18px] font-bold text-white">{unread}</span>}</button>
+          </>}
+          <details className="relative">
+            <summary className="flex h-10 items-center gap-1 rounded-xl px-1.5 hover:bg-mist" aria-label="Account">
+              <span aria-hidden="true" className="grid h-8 w-8 place-items-center rounded-full bg-line text-sm font-bold">{user!.name.split(' ').map(w => w[0]).slice(0, 2).join('')}</span><ChevronDown size={16} className="text-soft" />
+            </summary>
+            <div className="card absolute right-0 mt-2 w-64 p-2 shadow-xl">
+              <p className="px-3 py-2"><b className="font-semibold">{user!.name}</b><span className="block truncate text-sm text-soft">{user!.email}</span></p>
+              {!isDriver && <label className="block px-3 py-2 text-sm font-semibold">Demo speed<select value={pace} onChange={e => send({ type: 'setPace', pace: Number(e.target.value) })} className="mt-1 font-normal">{PACES.map(([v, text]) => <option key={v} value={v}>{text}</option>)}</select></label>}
+              {role === 'ADMIN' && <button className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 font-medium hover:bg-mist" onClick={() => ask({ title: 'Reset to sample data?', body: 'All changes, deliveries and driver logins are deleted and the sample fleet comes back. This cannot be undone.', yes: 'Reset everything', danger: true, onYes: reset })}><RotateCcw size={17} /> Reset data</button>}
+              <button className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 font-medium hover:bg-mist" onClick={logout}><LogOut size={17} /> Sign out</button>
+            </div>
+          </details>
+        </div>
+      </header>
+      <main key={page} className="min-h-0 flex-1 overflow-y-auto"><Suspense fallback={<Loading />}><View /></Suspense></main>
+      {!isDriver && (
+        <nav aria-label="Pages" className="grid flex-none grid-cols-6 border-t border-line bg-white px-1 lg:hidden">
+          {PAGES.map((p: PageName) => { const Icon = VIEWS[p].icon; return <button key={p} onClick={() => go(p)} aria-current={page === p ? 'page' : undefined} className={`flex flex-col items-center gap-1 py-2.5 text-xs font-semibold ${page === p ? 'text-ink' : 'text-soft'}`}><Icon size={21} strokeWidth={page === p ? 2.6 : 1.8} />{VIEWS[p].name}</button>; })}
+        </nav>
+      )}
+      {panel?.kind === 'delivery' && <DeliveryPanel key={panel.id} id={panel.id} />}
+      {panel?.kind === 'vehicle' && <VehiclePanel key={panel.id} id={panel.id} />}
+      {panel?.kind === 'new-delivery' && <NewDelivery />}
+      {alerts && (
+        <Modal title="Activity" onClose={closeAlerts}>
+          <ul className="divide-y divide-line">
+            {notifications.map(n => <li key={n.id} className="flex gap-3 py-3"><span aria-hidden="true" className={`mt-2 h-2 w-2 flex-none rounded-full ${n.status === 'Read' ? 'bg-line' : n.type === 'alert' ? 'bg-stop' : 'bg-accent'}`} /><span><span className={n.type === 'alert' ? 'font-semibold' : ''}>{n.message}</span><span className="block text-sm text-soft">{new Date(n.timestamp).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })}</span></span></li>)}
+            {!notifications.length && <li className="text-soft">Finished deliveries and driver reports appear here.</li>}
+          </ul>
+        </Modal>
+      )}
     </div>
   );
-};
+}
+
+function Toast() {
+  const { error, dismissError } = useFleet();
+  return error && <p role="alert" className="fixed inset-x-4 bottom-6 z-[1400] mx-auto flex max-w-md items-center justify-between gap-3 rounded-xl bg-stop px-5 py-3 font-medium text-white shadow-xl">{error}<button className="font-bold underline" onClick={dismissError}>Close</button></p>;
+}
 
 export default function App() {
-  return (
-    <div className="dark">
-      <AppContent />
-    </div>
-  );
+  const { ready, user } = useFleet();
+  const track = new URLSearchParams(location.search).get('track');
+  if (track) return <Suspense fallback={<Loading />}><Track token={track} /></Suspense>;
+  if (!ready) return <Loading />;
+  return user ? <ShellProvider><Office /><Toast /></ShellProvider> : <SignIn />;
 }
