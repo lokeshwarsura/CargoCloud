@@ -3,6 +3,7 @@ import { randomBytes } from 'node:crypto';
 import type { User } from '../src/data/types.ts';
 import { check, etaMinutes, reduce, stageOf, travelledKm, type Action, type FleetState } from '../src/domain/fleet.ts';
 import { pointAt } from '../src/domain/geo.ts';
+import type { Client } from '@libsql/client';
 import { openDatabase } from './db.ts';
 
 const MANAGER_ACTIONS = new Set(['saveVehicle', 'deleteVehicle', 'saveDriver', 'deleteDriver', 'createDelivery', 'assign', 'start', 'deliver', 'resume', 'cancelDelivery', 'addFuel', 'scheduleService', 'completeService', 'setPace', 'readNotifications']);
@@ -39,55 +40,48 @@ async function readJson(req: IncomingMessage) {
   try { return JSON.parse(Buffer.concat(chunks).toString()); } catch { throw new Refused(400, 'Not valid JSON.'); }
 }
 
-export function createApp({ dbFile, password, pingMs = 5000 }: { dbFile: string; password: string; pingMs?: number }) {
-  const db = openDatabase(dbFile, password);
-  let state = db.load();
-  const streams = new Map<ServerResponse, string>(); // live connection -> session token
-  const failures = new Map<string, { count: number; until: number }>();
+/** The API. It keeps nothing in memory, so it runs equally as one program or as many short-lived copies. */
+export function createApp({ client, password }: { client: Client; password: string }) {
+  const db = openDatabase(client, password);
+  const meta = () => ({ at: new Date().toISOString(), token: randomBytes(12).toString('hex') });
+  /** What was saved, with phones that went quiet since then no longer holding their truck still. */
+  const upToDate = (state: FleetState) => reduce(state, { type: 'tick' }, meta());
+  const answer = (user: User, state: FleetState, version: number) => ({ user, state: visible(state, user), version, serverNow: Date.now() });
 
-  const message = (user: User) => JSON.stringify({ user, state: visible(state, user), serverNow: Date.now() });
-  const broadcast = () => {
-    for (const [res, token] of streams) {
-      const user = db.sessionUser(token);
-      if (user) res.write(`data: ${message(user)}\n\n`);
-      else res.end();
-    }
-  };
-
-  function apply(action: Action) {
-    const next = reduce(state, action, { at: new Date().toISOString(), token: randomBytes(12).toString('hex') });
-    if (next === state) return;
-    db.save(state, next);
-    state = next;
-    broadcast();
-  }
-
-  function act(user: User, body: Action & { proof?: { receivedBy?: string; image?: string } }) {
+  async function act(user: User, body: Action & { proof?: { receivedBy?: string; image?: string } }) {
     if (!body || typeof body.type !== 'string') throw new Refused(400, 'That request is incomplete.');
     const { proof, ...action } = body;
     const allowed = user.role === 'DRIVER' ? DRIVER_ACTIONS : MANAGER_ACTIONS;
     if (!allowed.has(action.type)) throw new Refused(403, 'You are not allowed to do that.');
-    if (user.role === 'DRIVER') {
-      const own = state.deliveries.find(d => 'deliveryId' in action && d.id === action.deliveryId);
-      if (own?.assignedDriverId !== user.driverId) throw new Refused(403, 'That is not your delivery.');
-      if (action.type === 'incident') action.driverName = user.name;
-    }
-    let refusal: string | null;
-    try { refusal = check(state, action); } catch { throw new Refused(400, 'That request is incomplete.'); }
-    if (refusal) throw new Refused(409, refusal);
-    if (action.type === 'deliver') {
-      const receivedBy = String(proof?.receivedBy ?? '').trim().slice(0, 80);
-      const image = proof?.image;
-      if (user.role === 'DRIVER' && (!receivedBy || !image)) throw new Refused(400, 'Add the receiver’s name and a signature or photo.');
-      if (image && !IMAGE.test(image)) throw new Refused(400, 'The proof must be a PNG or JPEG picture.');
-      if (image) db.saveProof(action.deliveryId, image);
-      action.receivedBy = receivedBy || undefined;
-    }
-    if (action.type === 'deleteDriver') db.removeDriver(action.id);
-    apply(action);
+    // One transaction, so two people can never act on the same truck from the same old data.
+    return db.transaction(async tx => {
+      const saved = await db.load(tx), state = upToDate(saved.state);
+      if (user.role === 'DRIVER') {
+        const own = state.deliveries.find(d => 'deliveryId' in action && d.id === action.deliveryId);
+        if (own?.assignedDriverId !== user.driverId) throw new Refused(403, 'That is not your delivery.');
+        if (action.type === 'incident') action.driverName = user.name;
+      }
+      let refusal: string | null;
+      try { refusal = check(state, action); } catch { throw new Refused(400, 'That request is incomplete.'); }
+      if (refusal) throw new Refused(409, refusal);
+      if (action.type === 'deliver') {
+        const receivedBy = String(proof?.receivedBy ?? '').trim().slice(0, 80);
+        const image = proof?.image;
+        if (user.role === 'DRIVER' && (!receivedBy || !image)) throw new Refused(400, 'Add the receiver’s name and a signature or photo.');
+        if (image && !IMAGE.test(image)) throw new Refused(400, 'The proof must be a PNG or JPEG picture.');
+        if (image) await db.saveProof(tx, action.deliveryId, image);
+        action.receivedBy = receivedBy || undefined;
+      }
+      if (action.type === 'deleteDriver') await db.removeDriver(tx, action.id);
+      const next = reduce(state, action, meta());
+      if (next === saved.state) return answer(user, next, saved.version);
+      await db.save(tx, saved.state, next);
+      return answer(user, next, saved.version + 1);
+    });
   }
 
-  function tracking(token: string) {
+  async function tracking(token: string) {
+    const state = upToDate((await db.load()).state);
     const d = state.deliveries.find(x => x.trackToken === token);
     if (!d) throw new Refused(404, 'This tracking link is not valid.');
     const now = Date.now(), moving = d.status === 'In Transit';
@@ -109,56 +103,54 @@ export function createApp({ dbFile, password, pingMs = 5000 }: { dbFile: string;
       res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...headers });
       res.end(JSON.stringify(body));
     };
-    const cookie = (value: string, age: number) => `sid=${value}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${age}`;
+    const cookie = (value: string, age: number) => `sid=${value}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${age}${req.headers['x-forwarded-proto'] === 'https' ? '; Secure' : ''}`;
+    await db.ready();
 
     if (route === 'POST /api/login') {
       const { email, password: secret } = await readJson(req);
       const key = String(email).toLowerCase();
-      const failed = failures.get(key);
-      if (failed && failed.count >= 5 && failed.until > Date.now()) throw new Refused(429, 'Too many attempts. Wait a minute and try again.');
-      const user = db.verify(key, String(secret));
+      if (await db.locked(key)) throw new Refused(429, 'Too many attempts. Wait a minute and try again.');
+      const user = await db.verify(key, String(secret));
       if (!user) {
-        failures.set(key, { count: failed && failed.until > Date.now() ? failed.count + 1 : 1, until: Date.now() + 60_000 });
+        await db.failed(key);
         throw new Refused(401, 'Wrong email or password.');
       }
-      failures.delete(key);
-      return send(200, { user }, { 'Set-Cookie': cookie(db.createSession(user.id), 604800) });
+      return send(200, { user }, { 'Set-Cookie': cookie(await db.createSession(user.id, key), 604800) });
     }
-    if (req.method === 'GET' && url.pathname.startsWith('/api/track/')) return send(200, tracking(url.pathname.slice('/api/track/'.length)));
+    if (req.method === 'GET' && url.pathname.startsWith('/api/track/')) return send(200, await tracking(url.pathname.slice('/api/track/'.length)));
 
-    const user = db.sessionUser(token);
+    const { user, version } = await db.session(token);
     if (!user) throw new Refused(401, 'Sign in first.');
     const staff = () => { if (user.role === 'DRIVER') throw new Refused(403, 'You are not allowed to do that.'); };
 
-    if (route === 'GET /api/state') return send(200, JSON.parse(message(user)));
-    if (route === 'GET /api/events') {
-      res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', Connection: 'keep-alive' });
-      res.write(`data: ${message(user)}\n\n`);
-      streams.set(res, token);
-      req.on('close', () => streams.delete(res));
-      return;
+    if (route === 'GET /api/state') {
+      // Screens ask every few seconds; the fleet itself is only sent when it changed.
+      if (url.searchParams.get('since') === String(version)) return send(200, { version, serverNow: Date.now() });
+      const saved = await db.load();
+      return send(200, answer(user, upToDate(saved.state), saved.version));
     }
     if (route === 'POST /api/logout') {
-      db.endSession(token);
+      await db.endSession(token);
       return send(200, {}, { 'Set-Cookie': cookie('', 0) });
     }
-    if (route === 'POST /api/action') { act(user, await readJson(req)); return send(200, {}); }
+    if (route === 'POST /api/action') return send(200, await act(user, await readJson(req)));
     if (req.method === 'GET' && url.pathname.startsWith('/api/proof/')) {
       const id = url.pathname.slice('/api/proof/'.length);
-      if (!visible(state, user).deliveries.some(d => d.id === id)) throw new Refused(404, 'No proof for that delivery.');
-      const image = db.proof(id);
+      if (!visible((await db.load()).state, user).deliveries.some(d => d.id === id)) throw new Refused(404, 'No proof for that delivery.');
+      const image = await db.proof(id);
       if (!image) throw new Refused(404, 'No proof for that delivery.');
       return send(200, { image });
     }
     if (route === 'POST /api/driver-login') {
       staff();
       const { driverId, email, password: secret } = await readJson(req);
-      const driver = state.drivers.find(d => d.id === driverId);
+      const driver = (await db.load()).state.drivers.find(d => d.id === driverId);
       if (!driver) throw new Refused(404, 'No such driver.');
       if (!/^\S+@\S+\.\S+$/.test(String(email)) || String(secret).length < 8) throw new Refused(400, 'Use a valid email and a password of at least 8 characters.');
       try {
-        db.setUser({ email: String(email), name: driver.name, role: 'DRIVER', driverId: driver.id }, String(secret));
-      } catch {
+        await db.setUser({ email: String(email), name: driver.name, role: 'DRIVER', driverId: driver.id }, String(secret));
+      } catch (e) {
+        if (!/UNIQUE/i.test(String(e))) throw e;
         throw new Refused(409, 'That email already has an account.');
       }
       return send(200, {});
@@ -166,39 +158,27 @@ export function createApp({ dbFile, password, pingMs = 5000 }: { dbFile: string;
     if (route === 'POST /api/reset') {
       if (user.role !== 'ADMIN') throw new Refused(403, 'Only the administrator can reset the data.');
       await readJson(req);
-      db.reset();
-      state = db.load();
-      broadcast();
+      await db.reset();
       return send(200, {});
     }
     throw new Refused(404, 'Not found.');
   }
 
-  const server = createServer((req, res) => {
-    handle(req, res).catch((e: unknown) => {
-      const status = e instanceof Refused ? e.status : 500;
-      if (status === 500) console.error(e);
-      if (!res.headersSent) res.writeHead(status, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ error: e instanceof Refused ? e.message : 'Something went wrong on the server.' }));
-    });
+  const handler = (req: IncomingMessage, res: ServerResponse) => handle(req, res).catch((e: unknown) => {
+    const status = e instanceof Refused ? e.status : 500;
+    if (status === 500) console.error(e);
+    if (!res.headersSent) res.writeHead(status, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ error: e instanceof Refused ? e.message : 'Something went wrong on the server.' }));
   });
-  const timer = setInterval(() => {
-    // A briefly locked database file (a sync or backup tool) must not stop the server; the next tick retries.
-    try { apply({ type: 'tick' }); } catch (e) { console.error(e); }
-  }, 1000);
-  // Lets a screen tell a dead connection from a quiet one.
-  const ping = setInterval(() => { for (const res of streams.keys()) res.write('event: ping\ndata: 1\n\n'); }, pingMs);
+  const server = createServer(handler);
 
   return {
+    handler,
     server,
     close() {
-      clearInterval(timer);
-      clearInterval(ping);
-      for (const res of streams.keys()) res.end();
       server.close();
       server.closeAllConnections();
       db.close();
     },
   };
 }
-

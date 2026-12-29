@@ -1,7 +1,7 @@
 /* eslint-disable react-refresh/only-export-components */
-import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { User } from './data/types';
-import { check, type Action, type FleetState } from './domain/fleet';
+import { check, reduce, type Action, type FleetState } from './domain/fleet';
 
 const EMPTY: FleetState = { pace: 10, vehicles: [], drivers: [], deliveries: [], fuelRecords: [], serviceRecords: [], notifications: [] };
 
@@ -27,6 +27,10 @@ export async function api(path: string, body?: unknown) {
   return data;
 }
 
+/** `user` and `state` are left out when nothing changed. */
+interface Update { user?: User; state?: FleetState; version: number; serverNow: number }
+const POLL_MS = 3000;
+
 type Proof = { receivedBy: string; image: string };
 
 function useStore() {
@@ -37,15 +41,25 @@ function useStore() {
   const stateRef = useRef(session.state);
   useEffect(() => { stateRef.current = session.state; }, [session.state]);
 
-  const receive = (data: { user: User; state: FleetState; serverNow: number }) => {
+  const versionRef = useRef(-1);
+
+  const receive = useCallback((data: Update) => {
     clockOffset = data.serverNow - Date.now();
-    setSession({ user: data.user, state: data.state });
-  };
+    setOnline(true);
+    if (!data.state) {
+      // Nothing new on the server, but a phone may have gone quiet since.
+      setSession(s => { const state = reduce(s.state, { type: 'tick' }, { at: new Date(serverNow()).toISOString(), token: '' }); return state === s.state ? s : { ...s, state }; });
+    } else if (data.version > versionRef.current) { // an older answer that arrives late is ignored
+      versionRef.current = data.version;
+      setSession({ user: data.user!, state: data.state });
+    }
+  }, []);
+  const signOut = useCallback(() => { versionRef.current = -1; setSession({ user: null, state: EMPTY }); }, []);
 
   useEffect(() => {
     let timer = 0, gone = false;
     const load = () => api('/api/state')
-      .then(data => { if (!gone) { receive(data); setOnline(true); setReady(true); } })
+      .then(data => { if (!gone) { receive(data); setReady(true); } })
       .catch(e => {
         if (gone) return;
         // Only a real "not signed in" shows the sign-in page; otherwise the server is down, so keep trying.
@@ -54,39 +68,31 @@ function useStore() {
       });
     load();
     return () => { gone = true; clearTimeout(timer); };
-  }, []);
+  }, [receive]);
 
-  // Live updates: the server pushes every change to every signed-in screen.
+  // Every open screen asks for changes every few seconds; a hidden one waits until it is looked at.
   const userId = session.user?.id;
   useEffect(() => {
     if (!userId) return;
-    let events: EventSource | undefined, timer = 0, gone = false;
-    // Silence for 12 s (the server signals every 5 s) means the connection is dead, even if the browser has not noticed.
-    const alive = () => { clearTimeout(timer); timer = window.setTimeout(retry, 12_000); };
-    const connect = () => {
-      const source = events = new EventSource('/api/events');
-      source.onmessage = e => { setOnline(true); receive(JSON.parse(e.data)); alive(); };
-      source.addEventListener('ping', alive);
-      source.onerror = () => { source.close(); setOnline(false); clearTimeout(timer); timer = window.setTimeout(retry, 2000); };
-      alive();
+    let timer = 0, gone = false;
+    const poll = () => {
+      clearTimeout(timer);
+      // A driver sharing location keeps polling through the GPS updates themselves.
+      if (document.hidden) return;
+      api(`/api/state?since=${versionRef.current}`)
+        .then(data => { if (!gone) receive(data); })
+        .catch(e => { if (gone) return; if (signedOut(e)) signOut(); else setOnline(false); })
+        .finally(() => { if (!gone) { clearTimeout(timer); timer = window.setTimeout(poll, POLL_MS); } });
     };
-    const retry = () => {
-      events?.close();
-      setOnline(false);
-      api('/api/state').then(() => { if (!gone) connect(); }).catch(e => {
-        if (gone) return;
-        if (signedOut(e)) { setOnline(true); setSession({ user: null, state: EMPTY }); }
-        else timer = window.setTimeout(retry, 2000);
-      });
-    };
-    connect();
-    return () => { gone = true; clearTimeout(timer); events?.close(); };
-  }, [userId]);
+    timer = window.setTimeout(poll, POLL_MS);
+    document.addEventListener('visibilitychange', poll);
+    return () => { gone = true; clearTimeout(timer); document.removeEventListener('visibilitychange', poll); };
+  }, [userId, receive, signOut]);
 
   const actions = useMemo(() => ({
     send(action: Action, proof?: Proof): string | null {
       const refusal = check(stateRef.current, action, serverNow());
-      if (!refusal) api('/api/action', { ...action, proof }).catch((e: Error) => setError(e.message));
+      if (!refusal) api('/api/action', { ...action, proof }).then(receive).catch((e: Error) => setError(e.message));
       return refusal;
     },
     async login(email: string, password: string) {
@@ -100,11 +106,11 @@ function useStore() {
     },
     async logout() {
       await api('/api/logout', {}).catch(() => {});
-      setSession({ user: null, state: EMPTY });
+      signOut();
     },
     reset: () => api('/api/reset', {}).then(() => location.reload()).catch((e: Error) => setError(e.message)),
     dismissError: () => setError(null),
-  }), []);
+  }), [receive, signOut]);
 
   return { ...session.state, state: session.state, user: session.user, role: session.user?.role, ready, online, error, ...actions };
 }

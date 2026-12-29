@@ -21,7 +21,7 @@ export function Track({ token }: { token: string }) {
       .then(data => { if (!done) { setInfo(data); setError(null); } })
       .catch((e: Error) => { if (!done) setError(e.message); });
     load();
-    const timer = setInterval(load, 3000);
+    const timer = setInterval(() => { if (!document.hidden) load(); }, 4000);
     return () => { done = true; clearInterval(timer); };
   }, [token]);
 

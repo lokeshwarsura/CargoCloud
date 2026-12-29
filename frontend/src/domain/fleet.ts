@@ -172,7 +172,7 @@ export function reduce(s: FleetState, a: Action, meta: Meta): FleetState {
       // A phone that has gone quiet must not leave its truck frozen on the map.
       const quiet = s.deliveries.some(d => d.gps && now - d.gps.at > 120_000);
       return quiet
-        ? { ...s, deliveries: s.deliveries.map(d => (d.gps && now - d.gps.at > 120_000 ? { ...d, gps: null, departedAt: d.departedAt === null ? null : now } : d)) }
+        ? { ...s, deliveries: s.deliveries.map(d => (d.gps && now - d.gps.at > 120_000 ? { ...d, gps: null, departedAt: d.departedAt === null ? null : d.gps.at + 120_000 } : d)) }
         : s;
     }
     case 'setPace':

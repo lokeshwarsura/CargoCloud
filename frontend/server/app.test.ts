@@ -3,19 +3,22 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AddressInfo } from 'node:net';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { createClient } from '@libsql/client';
+import { pathToFileURL } from 'node:url';
 import { createApp } from './app';
 
 const dir = mkdtempSync(join(tmpdir(), 'fleet-'));
-const options = { dbFile: join(dir, 'test.db'), password: 'test-password-1', pingMs: 50 };
+const options = { password: 'test-password-1' };
+const start = () => createApp({ client: createClient({ url: pathToFileURL(join(dir, 'test.db')).href }), ...options });
 let app: ReturnType<typeof createApp>, url: string;
 
 async function open() {
-  app = createApp(options);
+  app = start();
   await new Promise<void>(done => app.server.listen(0, '127.0.0.1', done));
   url = `http://127.0.0.1:${(app.server.address() as AddressInfo).port}`;
 }
 beforeAll(open);
-afterAll(() => { app.close(); rmSync(dir, { recursive: true, force: true }); });
+afterAll(() => { app.close(); try { rmSync(dir, { recursive: true, force: true }); } catch { /* Windows can hold the file until the process ends */ } });
 
 const call = async (path: string, body?: unknown, cookie = '') => {
   const res = await fetch(url + path, {
@@ -114,13 +117,39 @@ describe('driver accounts', () => {
 });
 
 describe('live updates', () => {
-  it('keeps signalling when nothing changes, so a screen can tell a dead connection from a quiet one', async () => {
-    const stop = new AbortController();
-    const res = await fetch(url + '/api/events', { headers: { cookie: await manager() }, signal: stop.signal });
-    let text = '';
-    const read = (async () => { for await (const chunk of res.body!) { text += new TextDecoder().decode(chunk); if (text.includes('event: ping')) return true; } })();
-    const heard = await Promise.race([read.catch(() => false), new Promise(done => setTimeout(() => done(false), 1000))]);
-    stop.abort();
-    expect(heard).toBe(true);
+  it('sends the fleet only when something changed', async () => {
+    const cookie = await manager();
+    const first = (await call('/api/state', undefined, cookie)).body;
+    const again = (await call(`/api/state?since=${first.version}`, undefined, cookie)).body;
+    expect(again).toMatchObject({ version: first.version });
+    expect(again.state).toBeUndefined();
+    const acted = await call('/api/action', { type: 'setPace', pace: 60 }, cookie);
+    expect(acted.body.state.pace).toBe(60);
+    const after = (await call(`/api/state?since=${first.version}`, undefined, cookie)).body;
+    expect(after.state.pace).toBe(60);
+    expect(after.version).toBeGreaterThan(first.version);
+  });
+});
+
+describe('several copies of the server on one database', () => {
+  const listen = async (copy: ReturnType<typeof createApp>) => {
+    await new Promise<void>(done => copy.server.listen(0, '127.0.0.1', done));
+    return `http://127.0.0.1:${(copy.server.address() as AddressInfo).port}`;
+  };
+  it('never lets two dispatchers give away the same truck', async () => {
+    const other = start(), first = url, second = await listen(other), cookie = await manager();
+    const assign = (deliveryId: string, driverId: string, base: string) => fetch(base + '/api/action', { method: 'POST', headers: { cookie, 'Content-Type': 'application/json' }, body: JSON.stringify({ type: 'assign', deliveryId, driverId, vehicleId: 'V-105' }) });
+    const answers = await Promise.all([assign('DEL-303', 'D-201', first), assign('DEL-304', 'D-203', second)]);
+    expect(answers.map(r => r.status).sort()).toEqual([200, 409]);
+    const { body } = await call('/api/state', undefined, cookie);
+    expect(body.state.deliveries.filter((d: { assignedVehicleId: string; status: string }) => d.assignedVehicleId === 'V-105' && d.status === 'Assigned')).toHaveLength(1);
+    other.close();
+  });
+  it('counts wrong passwords across copies', async () => {
+    const other = start(), second = await listen(other);
+    const attempt = (base: string) => fetch(base + '/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: 'admin@cargocloud.com', password: 'nope' }) });
+    for (const base of [url, second, url, second, url]) expect((await attempt(base)).status).toBe(401);
+    expect((await attempt(second)).status).toBe(429);
+    other.close();
   });
 });

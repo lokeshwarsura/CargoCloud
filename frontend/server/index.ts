@@ -1,7 +1,8 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { createClient } from '@libsql/client';
 import { createApp } from './app.ts';
 
 const data = join(dirname(fileURLToPath(import.meta.url)), 'data');
@@ -16,7 +17,7 @@ if (!existsSync(loginFile)) {
 const password = /password: (\S+)/.exec(readFileSync(loginFile, 'utf8'))![1];
 
 const port = Number(process.env.PORT ?? 4000);
-createApp({ dbFile: join(data, 'cargocloud.db'), password }).server.listen(port, '127.0.0.1', () => {
+createApp({ client: createClient({ url: pathToFileURL(join(data, 'cargocloud.db')).href }), password }).server.listen(port, '127.0.0.1', () => {
   console.log(`CargoCloud server on http://127.0.0.1:${port}`);
   console.log(`Demo logins are in ${loginFile}`);
 });
