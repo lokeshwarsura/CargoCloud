@@ -11,6 +11,11 @@ describe('estimateTrip', () => {
       : ok({ expected_fuel_consumption: 25 })) as typeof fetch;
     expect(await estimateTrip(trip, fake)).toEqual({ etaMinutes: 200, fuel: 25, source: 'service' });
   });
+  it('asks through this site, so it also works on a phone and online', async () => {
+    const asked: string[] = [];
+    await estimateTrip(trip, ((url: string) => { asked.push(url); return ok({}); }) as typeof fetch);
+    expect(asked).toEqual(['/ai/predict/eta', '/ai/predict/fuel']);
+  });
   it('falls back to a labelled estimate when the service is off', async () => {
     const fake = (() => Promise.reject(new Error('offline'))) as typeof fetch;
     const r = await estimateTrip(trip, fake);

@@ -1,0 +1,3 @@
+# Only needed to run train.py, or to use the model files it creates.
+-r requirements.txt
+scikit-learn==1.5.0

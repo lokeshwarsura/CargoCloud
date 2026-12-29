@@ -11,5 +11,5 @@ export default defineConfig(({ mode }) => ({
     // `npm run phone` serves HTTPS, which phones require before they will share GPS.
     mode === 'phone' && basicSsl(),
   ],
-  server: { proxy: { '/api': 'http://127.0.0.1:4000' } },
+  server: { proxy: { '/api': 'http://127.0.0.1:4000', '/ai': { target: 'http://127.0.0.1:8000', rewrite: path => path.replace(/^\/ai/, '') } } },
 }))

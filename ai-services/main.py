@@ -1,5 +1,4 @@
 from fastapi import FastAPI, HTTPException
-from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 from typing import Optional
 from predictors import ETAPredictor, FuelPredictor, DriverPerformanceScorer, PredictiveMaintenanceEngine
@@ -10,14 +9,7 @@ app = FastAPI(
     description="Microservices API exposing Scikit-Learn predictions for logistics."
 )
 
-# CORS Setup for React calls
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+# The website passes /ai on to this service, so browsers never call it from another address.
 
 # Initialize Predictors
 eta_predictor = ETAPredictor()

@@ -20,6 +20,7 @@ writeFileSync(`${out}/config.json`, JSON.stringify({
     { src: '/(.*)', headers: { 'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'DENY', 'Referrer-Policy': 'strict-origin-when-cross-origin' }, continue: true },
     { src: '/assets/(.*)', headers: { 'Cache-Control': 'public, max-age=31536000, immutable' }, continue: true },
     { src: '/api/.*', dest: '/api' },
+    { src: '/ai/(.*)', dest: 'https://cargocloud-ai.vercel.app/$1' },
     { handle: 'filesystem' },
   ],
 }));
