@@ -1,5 +1,13 @@
 # CargoCloud
 
+![React 19](https://img.shields.io/badge/React-19-61DAFB?logo=react)
+![TypeScript 6](https://img.shields.io/badge/TypeScript-6-3178C6?logo=typescript&logoColor=white)
+![Vite 8](https://img.shields.io/badge/Vite-8-646CFF?logo=vite&logoColor=white)
+![Tailwind CSS 4](https://img.shields.io/badge/Tailwind%20CSS-4-06B6D4?logo=tailwindcss&logoColor=white)
+![Leaflet 1.9](https://img.shields.io/badge/Leaflet-1.9-199900?logo=leaflet&logoColor=white)
+![SQLite or Turso](https://img.shields.io/badge/SQLite-Turso-003B57?logo=sqlite&logoColor=white)
+![FastAPI 0.111](https://img.shields.io/badge/FastAPI-0.111-009688?logo=fastapi&logoColor=white)
+
 **A fleet dispatch and delivery tracking app** built with React, TypeScript, Node.js, SQLite/Turso and a FastAPI estimate service.
 
 Office staff plan and dispatch deliveries and watch the fleet. Drivers see their own trip, share their location and collect proof of delivery. A tracking link shows a delivery's progress without signing in. It is a working demo with sample data, not a production logistics system.
